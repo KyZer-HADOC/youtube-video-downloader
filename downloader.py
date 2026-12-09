@@ -6,13 +6,15 @@ media is handled as local files made available on this PC by the user.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import logging.handlers
 import os
 import shutil
-import sys
+import subprocess
 import urllib.error
 import urllib.request
+import zipfile
 from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlsplit
@@ -106,31 +108,168 @@ def _cookie_options(
     return _browser_cookie_option(browser)
 
 
-def _bundled_node_path() -> str | None:
-    """Find the app-bundled Node.js runtime, then fall back to system PATH."""
-    candidates: list[Path] = []
-    if getattr(sys, "frozen", False):
-        candidates.append(Path(sys.executable).resolve().parent / "node.exe")
-    candidates.append(Path(__file__).resolve().parent / "node.exe")
+# Optional engines are cached under %LOCALAPPDATA% and fetched only when needed.
+NODE_VERSION = "v22.23.5"
+NODE_RUNTIME_URL = "https://nodejs.org/dist/v22.23.5/win-x64/node.exe"
+NODE_RUNTIME_SHA256 = "247e9693d316da9857e44990e5e11709f596f18112251b8026ec6eed80bdf38a"
 
-    for candidate in candidates:
-        if candidate.is_file():
-            return str(candidate.resolve())
+FFMPEG_PACKAGE_VERSION = "0.8.2"
+FFMPEG_WHEEL_URL = (
+    "https://files.pythonhosted.org/packages/d9/07/73b19acba7237928a8199c5526d9370b842bf51db457c4cbe835d7d2b9cd/"
+    "imageio_ffmpeg-0.8.2-py3-none-win_amd64.whl"
+)
+FFMPEG_WHEEL_SHA256 = "c5d528e1daa9c17c71d7a600c31e1a0983ca739a20dd014159b2b7431b0b1ea7"
 
-    installed_node = shutil.which("node")
-    if installed_node:
-        candidate = Path(installed_node)
-        if candidate.is_file():
-            return str(candidate.resolve())
-    return None
+
+def _engine_directory() -> Path:
+    base = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
+    directory = base / "KyZer YouBe" / "engines"
+    directory.mkdir(parents=True, exist_ok=True)
+    return directory
+
+
+def _download_verified(url: str, destination: Path, expected_sha256: str) -> Path:
+    """Download an engine to a temporary file and verify its pinned SHA-256."""
+    temporary = destination.with_name(destination.name + ".download")
+    digest = hashlib.sha256()
+    request = urllib.request.Request(
+        url,
+        headers={"User-Agent": "KyZer-YouBe/2.0.6"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            with temporary.open("wb") as output:
+                while True:
+                    chunk = response.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    digest.update(chunk)
+                    output.write(chunk)
+        actual = digest.hexdigest()
+        if actual.lower() != expected_sha256.lower():
+            raise RuntimeError(
+                "Engine download failed SHA-256 verification. "
+                "The downloaded file was rejected."
+            )
+        temporary.replace(destination)
+        return destination
+    except Exception:
+        temporary.unlink(missing_ok=True)
+        raise
+
+
+def _run_engine_version(executable: Path) -> str:
+    result = subprocess.run(
+        [str(executable), "--version"],
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=False,
+    )
+    if result.returncode != 0:
+        raise RuntimeError(
+            result.stderr.strip() or "The downloaded runtime could not start."
+        )
+    return result.stdout.strip()
+
+
+def _ensure_node_runtime() -> str:
+    """Use system Node 22+, or securely download the official Node binary once."""
+    cache_path = _engine_directory() / "node.exe"
+
+    if cache_path.is_file():
+        try:
+            version = _run_engine_version(cache_path)
+            major = int(version.lstrip("v").split(".", 1)[0])
+            if major >= 22:
+                return str(cache_path.resolve())
+        except Exception:
+            cache_path.unlink(missing_ok=True)
+
+    system_node = shutil.which("node")
+    if system_node:
+        try:
+            version = _run_engine_version(Path(system_node))
+            major = int(version.lstrip("v").split(".", 1)[0])
+            if major >= 22:
+                return str(Path(system_node).resolve())
+        except Exception:
+            pass
+
+    get_app_logger().info("Downloading optional Node.js %s runtime for YouTube.", NODE_VERSION)
+    try:
+        _download_verified(NODE_RUNTIME_URL, cache_path, NODE_RUNTIME_SHA256)
+        version = _run_engine_version(cache_path)
+        major = int(version.lstrip("v").split(".", 1)[0])
+        if major < 22:
+            raise RuntimeError("The downloaded Node.js version is older than 22.")
+        get_app_logger().info("Installed optional Node.js runtime: %s", version)
+        return str(cache_path.resolve())
+    except Exception as exc:
+        cache_path.unlink(missing_ok=True)
+        raise RuntimeError(
+            "YouTube needs the Node.js JavaScript engine. KyZer YouBe could not "
+            "download it from the official Node.js server. Check your internet "
+            "connection and retry. Technical details: {}".format(exc)
+        ) from exc
 
 
 def _js_runtime_options() -> dict[str, Any]:
-    """Explicitly enable Node for yt-dlp's YouTube JavaScript challenge solver."""
-    node_path = _bundled_node_path()
-    if not node_path:
-        return {}
+    """Enable the securely installed Node runtime for yt-dlp's YouTube solver."""
+    node_path = _ensure_node_runtime()
     return {"js_runtimes": {"node": {"path": node_path}}}
+
+
+def _ensure_ffmpeg_runtime() -> str:
+    """Download only the Windows FFmpeg engine when a merge or conversion is needed."""
+    directory = _engine_directory()
+    executable = directory / "ffmpeg.exe"
+    if executable.is_file():
+        return str(executable.resolve())
+
+    wheel = directory / "imageio-ffmpeg-{}-win_amd64.whl".format(FFMPEG_PACKAGE_VERSION)
+    get_app_logger().info(
+        "Downloading optional FFmpeg engine package %s from PyPI.", FFMPEG_PACKAGE_VERSION
+    )
+    _download_verified(FFMPEG_WHEEL_URL, wheel, FFMPEG_WHEEL_SHA256)
+
+    try:
+        with zipfile.ZipFile(wheel, "r") as archive:
+            candidates = [
+                name for name in archive.namelist()
+                if name.replace("\\", "/").startswith("imageio_ffmpeg/binaries/")
+                and Path(name).name.startswith("ffmpeg-win-x86_64-")
+                and name.lower().endswith(".exe")
+            ]
+            if len(candidates) != 1:
+                raise RuntimeError(
+                    "The verified FFmpeg package did not contain exactly one Windows x64 binary."
+                )
+            temporary = executable.with_name(executable.name + ".download")
+            with archive.open(candidates[0], "r") as source, temporary.open("wb") as target:
+                shutil.copyfileobj(source, target)
+
+            # Retain the wrapper's BSD license and binary build notes beside the cached engine.
+            for member, output_name in (
+                ("imageio_ffmpeg-0.8.2.dist-info/licenses/LICENSE", "imageio-ffmpeg-LICENSE.txt"),
+                (candidates[0].rsplit("/", 1)[0] + "/README.md", "FFmpeg-BINARY-README.txt"),
+            ):
+                try:
+                    with archive.open(member, "r") as source:
+                        (directory / output_name).write_bytes(source.read())
+                except KeyError:
+                    pass
+            temporary.replace(executable)
+    finally:
+        wheel.unlink(missing_ok=True)
+
+    try:
+        version = _run_engine_version(executable)
+    except Exception:
+        executable.unlink(missing_ok=True)
+        raise
+    get_app_logger().info("Installed optional FFmpeg runtime: %s", version)
+    return str(executable.resolve())
 
 
 def _log_tiktok_impersonation_status() -> None:
@@ -233,15 +372,20 @@ class YouTubeDownloader:
 
     @staticmethod
     def ffmpeg_path() -> str | None:
-        """Prefer the FFmpeg binary bundled by imageio-ffmpeg."""
+        """Use system FFmpeg or install the optional engine on first media download."""
+        system_ffmpeg = shutil.which("ffmpeg")
+        if system_ffmpeg and Path(system_ffmpeg).is_file():
+            return str(Path(system_ffmpeg).resolve())
+
+        cached = _engine_directory() / "ffmpeg.exe"
+        if cached.is_file():
+            return str(cached.resolve())
+
         try:
-            import imageio_ffmpeg
-            candidate = imageio_ffmpeg.get_ffmpeg_exe()
-            if candidate and Path(candidate).exists():
-                return candidate
+            return _ensure_ffmpeg_runtime()
         except Exception:
-            get_app_logger().exception("Could not locate bundled FFmpeg")
-        return shutil.which("ffmpeg")
+            get_app_logger().exception("Could not obtain optional FFmpeg engine")
+            return None
 
     @staticmethod
     def fetch_thumbnail(info: dict[str, Any]) -> bytes | None:
@@ -330,7 +474,8 @@ class YouTubeDownloader:
             "verbose": True,
         }
         options.update(_cookie_options(cookies_browser, cookies_file))
-        options.update(_js_runtime_options())
+        if platform == "YouTube":
+            options.update(_js_runtime_options())
         if platform == "TikTok":
             options.setdefault("http_headers", {})["User-Agent"] = TIKTOK_COMPAT_USER_AGENT
 
@@ -470,7 +615,10 @@ class YouTubeDownloader:
 
         if audio_only or quality == "audio":
             if not ffmpeg:
-                raise RuntimeError("The bundled FFmpeg engine could not be found.")
+                raise RuntimeError(
+                    "MP3 conversion needs FFmpeg, but its optional engine could not be "
+                    "downloaded. Check your internet connection and retry."
+                )
             format_selector = "bestaudio/best"
             postprocessors = [{
                 "key": "FFmpegExtractAudio",
@@ -480,12 +628,16 @@ class YouTubeDownloader:
         else:
             postprocessors = []
             if max_height:
-                format_selector = (
-                    "bv*[height<={0}]+ba/b[height<={0}]/"
-                    "bv*[height<={0}]/b".format(max_height)
-                )
+                if ffmpeg:
+                    format_selector = (
+                        "bv*[height<={0}]+ba/b[height<={0}]/"
+                        "bv*[height<={0}]/b".format(max_height)
+                    )
+                else:
+                    # Keep basic downloads working if the optional engine is unavailable.
+                    format_selector = "b[height<={0}]/b".format(max_height)
             else:
-                format_selector = "bv*+ba/b"
+                format_selector = "bv*+ba/b" if ffmpeg else "b"
 
         existing_files = {
             path.resolve() for path in self.output_dir.rglob("*") if path.is_file()
@@ -521,7 +673,8 @@ class YouTubeDownloader:
             "postprocessors": postprocessors,
         }
         options.update(_cookie_options(cookies_browser, cookies_file))
-        options.update(_js_runtime_options())
+        if detect_platform(url) == "YouTube":
+            options.update(_js_runtime_options())
         if detect_platform(url) == "TikTok":
             options.setdefault("http_headers", {})["User-Agent"] = TIKTOK_COMPAT_USER_AGENT
 
@@ -550,6 +703,11 @@ class YouTubeDownloader:
             })
 
         if section is not None:
+            if not ffmpeg:
+                raise RuntimeError(
+                    "Clip trimming needs FFmpeg. Reconnect to the internet and retry "
+                    "so KyZer YouBe can install its optional media engine."
+                )
             start, end = float(section[0]), float(section[1])
             if start < 0 or end <= start:
                 raise ValueError("The clip end time must be after its start time.")
