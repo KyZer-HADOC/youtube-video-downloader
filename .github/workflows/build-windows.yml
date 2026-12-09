@@ -20,11 +20,6 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
 
-      - name: Set up Node.js for yt-dlp YouTube extraction
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -46,18 +41,22 @@ jobs:
       - name: Build size-optimised Windows application folder
         run: python build_windows.py
 
-      - name: Verify bundled runtime and impersonation support
-        shell: pwsh
+      - name: Verify optional engines are configured for first use
         run: |
-          if (-not (Test-Path "dist\KyZer YouBe\node.exe")) { throw "Bundled Node.js runtime is missing." }
-          & "dist\KyZer YouBe\node.exe" --version
-          if ($LASTEXITCODE -ne 0) { throw "Bundled Node.js did not start." }
+          python -c "import downloader; assert len(downloader.NODE_RUNTIME_SHA256) == 64; assert len(downloader.FFMPEG_WHEEL_SHA256) == 64; print('Node.js and FFmpeg are SHA-256 pinned and deferred until needed.')"
 
       - name: Report packaged folder size
         shell: pwsh
         run: |
           $bytes = (Get-ChildItem "dist\KyZer YouBe" -Recurse -File | Measure-Object -Property Length -Sum).Sum
           Write-Host ("Packaged application: {0:N1} MiB" -f ($bytes / 1MB))
+          Write-Host "Largest packaged files:"
+          Get-ChildItem "dist\KyZer YouBe" -Recurse -File |
+            Sort-Object Length -Descending |
+            Select-Object -First 15 |
+            ForEach-Object {
+              Write-Host ("{0,8:N1} MiB  {1}" -f ($_.Length / 1MB), $_.FullName)
+            }
 
       - name: Sign app executable when a trusted certificate is configured
         shell: pwsh
@@ -133,18 +132,20 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.0.5
-          name: KyZer YouBe v2.0.5 (UI & Reliability Update)
+          tag_name: v2.0.6
+          name: KyZer YouBe v2.0.6 (Lightweight Runtime Update)
           make_latest: true
           prerelease: false
           overwrite_files: true
           files: installer/KyZer-YouBe-Setup.exe
           body: |
-            KyZer YouBe v2.0.5 — UI and reliability update.
+            KyZer YouBe v2.0.6 — lightweight runtime update.
 
             Adds an application version label in the top-right header, a Site button linking to the official KyZer_HADOC website, and a Found Bug button that opens WhatsApp to +94 70 600 8383 with a prefilled bug-report message.
 
-            Includes the v2.0.4 reliability fixes: updated yt-dlp, bundled Node.js 22 for YouTube JavaScript challenge solving, curl_cffi browser impersonation support, manual Netscape/Mozilla cookies.txt support, shorter output filenames, and clearer network/browser diagnostics. Only the Setup.exe installer is published.
+            The base installer no longer bundles the large FFmpeg package or Node.js executable. Node.js 22 is securely downloaded from the official nodejs.org endpoint only when a YouTube extraction needs it; the FFmpeg engine is securely downloaded from PyPI only when a video merge, MP3 conversion, or clip operation needs it. Both downloads are SHA-256 verified and cached under the user's LocalAppData folder. If FFmpeg cannot be installed, ordinary single-file video downloads can still use progressive formats where available.
+            
+            Keeps the v2.0.4 reliability fixes: updated yt-dlp, curl_cffi browser impersonation support, manual Netscape/Mozilla cookies.txt support, shorter output filenames, and clearer network/browser diagnostics. The installer retains the Site and Found Bug header buttons. Only the Setup.exe installer is published.
             If no trusted code-signing certificate is configured, Windows SmartScreen may show an unrecognized-app warning.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
