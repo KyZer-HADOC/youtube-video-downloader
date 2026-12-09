@@ -1,9 +1,43 @@
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 from downloader import (
+    _cookie_options, _js_runtime_options,
     detect_platform, format_bytes, format_duration, is_http_url,
     is_supported_url, is_tiktok_challenge_error,
 )
+
+
+
+class RuntimeAndCookieTests(unittest.TestCase):
+    def test_manual_cookie_file_takes_priority_over_browser(self):
+        with tempfile.NamedTemporaryFile(suffix=".txt") as cookie_file:
+            options = _cookie_options("chrome", cookie_file.name)
+        self.assertEqual(
+            options,
+            {"cookiefile": str(Path(cookie_file.name).resolve())},
+        )
+
+    def test_missing_manual_cookie_file_is_reported(self):
+        missing = str(Path(tempfile.gettempdir()) / "kyzer-yoube-no-such-cookies.txt")
+        with self.assertRaises(FileNotFoundError):
+            _cookie_options("edge", missing)
+
+    def test_browser_cookie_fallback_is_preserved(self):
+        self.assertEqual(
+            _cookie_options("edge", None),
+            {"cookiesfrombrowser": ("edge",)},
+        )
+
+    def test_bundled_node_path_is_explicitly_enabled_for_yt_dlp(self):
+        node_path = str(Path(tempfile.gettempdir()) / "node.exe")
+        with patch("downloader._bundled_node_path", return_value=node_path):
+            self.assertEqual(
+                _js_runtime_options(),
+                {"js_runtimes": {"node": {"path": node_path}}},
+            )
 
 
 class TikTokChallengeDetectionTests(unittest.TestCase):
