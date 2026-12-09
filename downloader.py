@@ -110,8 +110,8 @@ def _cookie_options(
 
 # Optional engines are cached under %LOCALAPPDATA% and fetched only when needed.
 NODE_VERSION = "v22.23.5"
-NODE_RUNTIME_URL = "https://nodejs.org/dist/v22.23.5/win-x64/node.exe"
-NODE_RUNTIME_SHA256 = "247e9693d316da9857e44990e5e11709f596f18112251b8026ec6eed80bdf38a"
+NODE_RUNTIME_URL = "https://nodejs.org/dist/v22.23.5/node-v22.23.5-win-x64.zip"
+NODE_RUNTIME_SHA256 = "4a191082e9706866830379d577d2cc8a50c776fcd9436a8d061b063ed0d9a0e3"
 
 FFMPEG_PACKAGE_VERSION = "0.8.2"
 FFMPEG_WHEEL_URL = (
@@ -174,8 +174,9 @@ def _run_engine_version(executable: Path) -> str:
 
 
 def _ensure_node_runtime() -> str:
-    """Use system Node 22+, or securely download the official Node binary once."""
-    cache_path = _engine_directory() / "node.exe"
+    """Use system Node 22+, or extract the official compressed Node archive once."""
+    directory = _engine_directory()
+    cache_path = directory / "node.exe"
 
     if cache_path.is_file():
         try:
@@ -196,9 +197,38 @@ def _ensure_node_runtime() -> str:
         except Exception:
             pass
 
-    get_app_logger().info("Downloading optional Node.js %s runtime for YouTube.", NODE_VERSION)
+    archive_path = directory / "node-{}-win-x64.zip".format(NODE_VERSION)
+    get_app_logger().info(
+        "Downloading optional compressed Node.js %s runtime for YouTube.", NODE_VERSION
+    )
     try:
-        _download_verified(NODE_RUNTIME_URL, cache_path, NODE_RUNTIME_SHA256)
+        _download_verified(NODE_RUNTIME_URL, archive_path, NODE_RUNTIME_SHA256)
+        try:
+            with zipfile.ZipFile(archive_path, "r") as archive:
+                node_members = [
+                    name for name in archive.namelist()
+                    if name.replace("\\", "/").lower().endswith("/node.exe")
+                    and name.replace("\\", "/").count("/") == 1
+                ]
+                if len(node_members) != 1:
+                    raise RuntimeError(
+                        "The verified Node.js archive did not contain one root node.exe."
+                    )
+                temporary = cache_path.with_name(cache_path.name + ".download")
+                with archive.open(node_members[0], "r") as source, temporary.open("wb") as target:
+                    shutil.copyfileobj(source, target)
+
+                # Retain the Node.js license alongside the extracted runtime.
+                for member in archive.namelist():
+                    normalized = member.replace("\\", "/")
+                    if normalized.count("/") == 1 and Path(normalized).name.upper() == "LICENSE":
+                        with archive.open(member, "r") as source:
+                            (directory / "Node-LICENSE.txt").write_bytes(source.read())
+                        break
+                temporary.replace(cache_path)
+        finally:
+            archive_path.unlink(missing_ok=True)
+
         version = _run_engine_version(cache_path)
         major = int(version.lstrip("v").split(".", 1)[0])
         if major < 22:
@@ -212,7 +242,6 @@ def _ensure_node_runtime() -> str:
             "download it from the official Node.js server. Check your internet "
             "connection and retry. Technical details: {}".format(exc)
         ) from exc
-
 
 def _js_runtime_options() -> dict[str, Any]:
     """Enable the securely installed Node runtime for yt-dlp's YouTube solver."""
