@@ -58,8 +58,9 @@ Some platforms still temporarily limit automated requests or require a browser s
 
 1. Open the same post in your normal browser and complete any verification prompt.
 2. In KyZer YouBe, open **Settings → Browser Session**.
-3. Select the browser you used. Cookies are read only when you explicitly select a browser.
-4. Retry after a short wait. An HTTP 429 response or TikTok challenge page can be a source-side block, so the app cannot guarantee an immediate fix.
+3. Select the browser you used, or choose a Netscape/Mozilla cookies.txt file in the same settings page. A selected file takes priority over browser extraction.
+4. If Chrome/Edge reports a DPAPI or cookie-database error, close the browser completely or use the cookies.txt option. Cookie files contain active login sessions: keep them private and never share them.
+5. Retry after a short wait. An HTTP 429 response or TikTok challenge page can still be a source-side block, so the app cannot guarantee an immediate fix.
 
 ## Diagnostic log
 
@@ -129,7 +130,7 @@ git pull
 
 The GitHub Actions workflow builds the Windows installer automatically whenever changes are pushed to `main`.
 
-To build locally on Windows:
+To build locally on Windows, install Python 3.12 and Node.js 22 or newer first. Node.js is copied into the application folder so YouTube extraction can use yt-dlp's JavaScript challenge solver.
 
 ```powershell
 python -m pip install -r requirements.txt

@@ -104,11 +104,13 @@ class InfoWorker(QThread):
         self,
         url: str,
         cookies_browser: str | None = None,
+        cookies_file: str | None = None,
         allow_generic: bool = False,
     ) -> None:
         super().__init__()
         self.url = url
         self.cookies_browser = cookies_browser
+        self.cookies_file = cookies_file
         self.allow_generic = allow_generic
 
     def run(self) -> None:
@@ -117,6 +119,7 @@ class InfoWorker(QThread):
             info = engine.get_video_info(
                 self.url,
                 cookies_browser=self.cookies_browser,
+                cookies_file=self.cookies_file,
                 allow_generic=self.allow_generic,
             )
             info["thumbnail_data"] = engine.fetch_thumbnail(info)
@@ -145,6 +148,7 @@ class DownloadWorker(QThread):
         playlist: bool,
         section: tuple[float, float] | None,
         cookies_browser: str | None,
+        cookies_file: str | None = None,
         allow_generic: bool = False,
     ) -> None:
         super().__init__()
@@ -159,6 +163,7 @@ class DownloadWorker(QThread):
         self.playlist = playlist
         self.section = section
         self.cookies_browser = cookies_browser
+        self.cookies_file = cookies_file
         self.allow_generic = allow_generic
         self.cancel_event = threading.Event()
 
@@ -200,6 +205,7 @@ class DownloadWorker(QThread):
                         progress_callback=report_progress,
                         cancel_event=self.cancel_event,
                         cookies_browser=self.cookies_browser,
+                        cookies_file=self.cookies_file,
                         allow_generic=self.allow_generic,
                     )
                     results.append({"path": path, "url": url, "kind": media_kind})
@@ -233,6 +239,7 @@ class KyZerYouBe(QMainWindow):
         self.settings_file = app_data_dir() / "settings.json"
         self.app_settings = self._load_app_settings()
         self.cookies_browser = self.app_settings.get("cookies_browser")
+        self.cookies_file = str(self.app_settings.get("cookies_file") or "")
         self.history_file = app_data_dir() / "history.json"
         self.history: list[dict[str, str]] = self._load_history()
         self.later_file = app_data_dir() / "download_later.json"
@@ -1244,11 +1251,28 @@ class KyZerYouBe(QMainWindow):
             self.cookies_browser_combo.setCurrentIndex(saved_index)
         browser_row.addWidget(self.cookies_browser_combo, 1)
         connection_layout.addLayout(browser_row)
+
+        cookie_file_row = QHBoxLayout()
+        cookie_file_row.addWidget(self._label("cookies.txt file", "FieldLabel"))
+        self.cookies_file_edit = QLineEdit(self.cookies_file)
+        self.cookies_file_edit.setPlaceholderText(
+            "Optional Netscape/Mozilla cookies.txt — overrides browser selection"
+        )
+        cookie_file_row.addWidget(self.cookies_file_edit, 1)
+        browse_cookies = QPushButton("Browse")
+        browse_cookies.clicked.connect(self.browse_cookies_file)
+        cookie_file_row.addWidget(browse_cookies)
+        connection_layout.addLayout(cookie_file_row)
         connection_layout.addWidget(self._label(
-            "For a TikTok/website verification or rate-limit block: open the post in that "
-            "browser, complete its CAPTCHA, then select the same browser here. Cookies are "
-            "only read when you explicitly select a browser. Close the browser first if its "
-            "cookie database is locked.",
+            "Use a cookies.txt export when Chrome/Edge is locked or Windows DPAPI cannot "
+            "decrypt its profile. A selected file takes priority over the browser setting. "
+            "Cookie files contain active login sessions — keep them private and never share them.",
+            "Muted"
+        ))
+        connection_layout.addWidget(self._label(
+            "For TikTok/site verification, open the post in the same browser and complete "
+            "its CAPTCHA before retrying. Browser-cookie extraction may require the browser "
+            "to be fully closed.",
             "Muted"
         ))
         log_row = QHBoxLayout()
@@ -1318,11 +1342,14 @@ class KyZerYouBe(QMainWindow):
         self.info_status.setText("Fetching title, duration, formats and preview stream…")
         self.header_status.setText("●  FETCHING VIDEO INFO")
         browser = self.cookies_browser_combo.currentData()
+        cookies_file = self.cookies_file_edit.text().strip() or None
         get_app_logger().info(
             "Get Video Info clicked: platform=%s browser_cookies=%s",
             detect_platform(url), browser or "off",
         )
-        self.info_worker = InfoWorker(url, cookies_browser=browser)
+        self.info_worker = InfoWorker(
+            url, cookies_browser=browser, cookies_file=cookies_file
+        )
         self.info_worker.succeeded.connect(self._info_ready)
         self.info_worker.failed.connect(self._info_failed)
         self.info_worker.finished.connect(self._info_thread_finished)
@@ -1516,6 +1543,7 @@ class KyZerYouBe(QMainWindow):
         audio_quality = str(self.audio_quality_combo.currentData() or
                             self.audio_quality_combo.currentText().split()[0])
         browser = self.cookies_browser_combo.currentData()
+        cookies_file = self.cookies_file_edit.text().strip() or None
 
         section = None
         if self.trim_check.isChecked():
@@ -1563,6 +1591,7 @@ class KyZerYouBe(QMainWindow):
             playlist=self.playlist_check.isChecked(),
             section=section,
             cookies_browser=browser,
+            cookies_file=cookies_file,
             allow_generic=any(not is_supported_url(url) for url in urls),
         )
         self.download_worker.progress.connect(self._download_progress)
@@ -1663,6 +1692,7 @@ class KyZerYouBe(QMainWindow):
             QMessageBox.information(self, APP_NAME, "Another video information request is running.")
             return
         browser = self.cookies_browser_combo.currentData()
+        cookies_file = self.cookies_file_edit.text().strip() or None
         self.other_info = None
         self.other_title.setText("Loading information…")
         self.other_thumbnail.setPixmap(QPixmap())
@@ -1670,7 +1700,8 @@ class KyZerYouBe(QMainWindow):
         self.other_info_status.setText("Checking this website for video information…")
         self.other_info_button.setEnabled(False)
         self._other_info_worker = InfoWorker(
-            url, cookies_browser=browser, allow_generic=True
+            url, cookies_browser=browser, cookies_file=cookies_file,
+            allow_generic=True
         )
         self._other_info_worker.succeeded.connect(self._other_info_ready)
         self._other_info_worker.failed.connect(self._other_info_failed)
@@ -1753,6 +1784,7 @@ class KyZerYouBe(QMainWindow):
         }.get(self.other_video_quality.currentText(), "best")
         audio_quality = self.other_audio_quality.currentText().split()[0]
         browser = self.cookies_browser_combo.currentData()
+        cookies_file = self.cookies_file_edit.text().strip() or None
         self.other_download_button.setEnabled(False)
         self.other_cancel_button.setEnabled(True)
         self.other_progress.setValue(0)
@@ -1778,6 +1810,7 @@ class KyZerYouBe(QMainWindow):
             playlist=False,
             section=None,
             cookies_browser=browser,
+            cookies_file=cookies_file,
             allow_generic=True,
         )
         self.download_worker.progress.connect(self._other_download_progress)
@@ -2052,6 +2085,16 @@ class KyZerYouBe(QMainWindow):
         if folder:
             self.settings_output_edit.setText(folder)
 
+    def browse_cookies_file(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Select Netscape/Mozilla cookies.txt",
+            self.cookies_file_edit.text() or str(Path.home()),
+            "Cookie files (*.txt);;All files (*)",
+        )
+        if path:
+            self.cookies_file_edit.setText(path)
+
     def save_settings(self) -> None:
         folder = self.settings_output_edit.text().strip()
         if not folder:
@@ -2062,12 +2105,18 @@ class KyZerYouBe(QMainWindow):
         except OSError as exc:
             QMessageBox.critical(self, "Settings error", str(exc))
             return
+        cookies_file = self.cookies_file_edit.text().strip()
+        if cookies_file and not Path(cookies_file).expanduser().is_file():
+            QMessageBox.warning(self, APP_NAME, "The selected cookies.txt file does not exist.")
+            return
         self.output_dir = folder
         self.output_edit.setText(folder)
         self.cookies_browser = self.cookies_browser_combo.currentData()
+        self.cookies_file = cookies_file
         self.app_settings = {
             "output_dir": folder,
             "cookies_browser": self.cookies_browser,
+            "cookies_file": self.cookies_file,
         }
         try:
             self.settings_file.write_text(

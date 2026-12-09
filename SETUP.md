@@ -23,11 +23,12 @@ Use Save for Later from Downloader or Other DL, or paste a URL into the Download
 
 ## TikTok / HTTP 429
 
-TikTok may temporarily block requests or require a signed-in browser session:
+TikTok and some other websites may require a signed-in browser session:
 1. Open the same post in your browser and complete any verification challenge.
 2. In KyZer YouBe open Settings, then Browser Session.
-3. Select the browser you used. The app only reads its cookies when you explicitly select it.
-4. Retry Get Video Info. If HTTP 429 continues, wait before trying again; the source service is rate-limiting your IP/session.
+3. Select the browser you used, or select a Netscape/Mozilla cookies.txt file. The file takes priority over browser extraction.
+4. If Chrome/Edge reports a DPAPI or cookie-database error, close the browser completely or use the cookies.txt file. Cookie files contain active sessions; keep them private.
+5. Retry Get Video Info. If HTTP 429 continues, wait before trying again; the source service is rate-limiting your IP/session.
 
 Subtitle download is optional. A subtitle endpoint rate-limit should not cancel a successful video download, though the source can still block the main media request.
 

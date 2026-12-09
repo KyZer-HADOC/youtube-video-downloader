@@ -9,7 +9,9 @@ from __future__ import annotations
 import logging
 import logging.handlers
 import os
+import re
 import shutil
+import sys
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -58,9 +60,19 @@ def get_app_logger() -> logging.Logger:
 
 
 class _YtDlpLogger:
-    """Forward yt-dlp diagnostics into KyZer YouBe's log.txt."""
+    """Forward yt-dlp diagnostics and record already-downloaded output paths."""
+
+    def __init__(self) -> None:
+        self.already_downloaded: list[Path] = []
 
     def debug(self, message: str) -> None:
+        match = re.search(
+            r"\[download\]\s+(.+?)\s+has already been downloaded(?:\s|$)",
+            str(message),
+            flags=re.IGNORECASE,
+        )
+        if match:
+            self.already_downloaded.append(Path(match.group(1).strip().strip('"')))
         get_app_logger().debug("yt-dlp: %s", message)
 
     def warning(self, message: str) -> None:
@@ -87,6 +99,90 @@ def _browser_cookie_option(browser: str | None) -> dict[str, Any]:
     if name not in allowed:
         return {}
     return {"cookiesfrombrowser": (name,)}
+
+
+def _cookie_options(browser: str | None, cookies_file: str | Path | None = None) -> dict[str, Any]:
+    """Prefer an explicitly selected Netscape cookies file over browser extraction."""
+    if cookies_file:
+        path = Path(cookies_file).expanduser()
+        if not path.is_file():
+            raise ValueError("The selected cookies.txt file does not exist: {}".format(path))
+        return {"cookiefile": str(path)}
+    return _browser_cookie_option(browser)
+
+
+def _cookie_error_message(error: object, browser: str | None, cookies_file: str | Path | None = None) -> str | None:
+    """Explain Chromium DPAPI/profile failures without hiding the original error."""
+    message = str(error).lower()
+    markers = (
+        "failed to decrypt with dpapi",
+        "could not copy chrome cookie database",
+        "permission denied",
+        "failed to load cookies",
+        "cookie database",
+    )
+    if not any(marker in message for marker in markers):
+        return None
+    if cookies_file:
+        return (
+            "KyZer YouBe could not read the selected cookies.txt file. "
+            "Re-export it in Netscape/Mozilla cookies.txt format and select it again."
+        )
+    if browser:
+        return (
+            "Windows blocked KyZer YouBe from reading the selected browser's cookies. "
+            "First close the browser completely, including background processes. "
+            "Chrome/Edge profile locking or Windows DPAPI/App-Bound Encryption can still "
+            "prevent direct extraction. For a reliable alternative, export a Netscape-format "
+            "cookies.txt file and select it in Settings > Browser Session. "
+            "Cookie files contain active login sessions: keep the file private. "
+            "For public videos, set Browser cookies to Disabled."
+        )
+    return None
+
+
+def _dns_error_message(error: object) -> str | None:
+    """Recognise local DNS/connection failures separately from extractor bugs."""
+    message = str(error).lower()
+    if any(marker in message for marker in (
+        "failed to resolve", "getaddrinfo failed", "winerror 11001",
+        "name or service not known", "no address associated with hostname",
+    )):
+        return (
+            "Your PC could not resolve the media server's hostname. Check the internet "
+            "connection and DNS settings, then retry."
+        )
+    return None
+
+
+def _find_javascript_runtime() -> Path | None:
+    """Find the bundled Node.js runtime first, then a system Node.js installation."""
+    candidates: list[Path] = []
+    if getattr(sys, "frozen", False):
+        candidates.append(Path(sys.executable).resolve().parent / "node.exe")
+    candidates.append(Path(__file__).resolve().parent / "node.exe")
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    executable = shutil.which("node") or shutil.which("node.exe")
+    if executable and Path(executable).is_file():
+        return Path(executable)
+    return None
+
+
+def _javascript_runtime_options(runtime_path: str | Path | None = None) -> dict[str, Any]:
+    """Configure yt-dlp to use Node.js 22+ for YouTube EJS."""
+    path = Path(runtime_path).expanduser() if runtime_path else _find_javascript_runtime()
+    if path and path.is_file():
+        get_app_logger().info("JavaScript runtime configured: Node.js at %s", path)
+        return {"js_runtimes": {"node": {"path": str(path)}}}
+    get_app_logger().warning("Node.js runtime not found. YouTube may expose fewer formats.")
+    return {}
+
+
+def _default_output_template(output_dir: str | Path) -> str:
+    """Keep Windows output paths short while preserving a readable title and ID."""
+    return str(Path(output_dir) / "%(title).80B [%(id)s].%(ext)s")
 
 
 def _log_tiktok_impersonation_status() -> None:
@@ -238,6 +334,7 @@ class YouTubeDownloader:
         self,
         url: str,
         cookies_browser: str | None = None,
+        cookies_file: str | Path | None = None,
         allow_generic: bool = False,
     ) -> dict[str, Any]:
         """Fetch metadata for supported platforms or an arbitrary HTTP(S) page."""
@@ -262,10 +359,11 @@ class YouTubeDownloader:
         )
         if platform == "TikTok":
             _log_tiktok_impersonation_status()
+        logger = _YtDlpLogger()
         options: dict[str, Any] = {
             "quiet": True,
             "no_warnings": False,
-            "logger": _YtDlpLogger(),
+            "logger": logger,
             "skip_download": True,
             "noplaylist": True,
             "ignoreerrors": False,
@@ -284,7 +382,8 @@ class YouTubeDownloader:
             },
             "verbose": True,
         }
-        options.update(_browser_cookie_option(cookies_browser))
+        options.update(_cookie_options(cookies_browser, cookies_file))
+        options.update(_javascript_runtime_options())
         if platform == "TikTok":
             options.setdefault("http_headers", {})["User-Agent"] = TIKTOK_COMPAT_USER_AGENT
 
@@ -297,6 +396,18 @@ class YouTubeDownloader:
                 platform, _safe_url_label(url),
             )
             message = str(exc)
+            cookie_message = _cookie_error_message(exc, cookies_browser, cookies_file)
+            if cookie_message:
+                raise RuntimeError(cookie_message + "\n\nTechnical details: " + message) from exc
+            dns_message = _dns_error_message(exc)
+            if dns_message:
+                raise RuntimeError(dns_message + "\n\nTechnical details: " + message) from exc
+            if "cloudflare" in message.lower() and "403" in message:
+                raise RuntimeError(
+                    "This website returned HTTP 403 from its Cloudflare protection. "
+                    "The site is refusing automated access; try its normal browser page "
+                    "or another supported source.\n\n" + message
+                ) from exc
             if platform == "TikTok" and is_tiktok_challenge_error(message):
                 raise RuntimeError(_tiktok_challenge_message(message)) from exc
             if "429" in message or "Too Many Requests" in message:
@@ -399,6 +510,7 @@ class YouTubeDownloader:
         progress_callback: Callable[[dict[str, Any]], None] | None = None,
         cancel_event: Any = None,
         cookies_browser: str | None = None,
+        cookies_file: str | Path | None = None,
         allow_generic: bool = False,
     ) -> str:
         """Download supported platforms or a generic HTTP(S) page if enabled."""
@@ -443,16 +555,15 @@ class YouTubeDownloader:
         existing_files = {
             path.resolve() for path in self.output_dir.rglob("*") if path.is_file()
         }
-        template = output_template or str(
-            self.output_dir / "%(title).180B [%(id)s].%(ext)s"
-        )
+        template = output_template or _default_output_template(self.output_dir)
+        logger = _YtDlpLogger()
         options: dict[str, Any] = {
             "format": format_selector,
             "outtmpl": template,
             "noplaylist": not allow_playlist,
             "quiet": True,
             "no_warnings": False,
-            "logger": _YtDlpLogger(),
+            "logger": logger,
             "noprogress": True,
             "windowsfilenames": True,
             "continuedl": True,
@@ -473,7 +584,8 @@ class YouTubeDownloader:
             "merge_output_format": "mp4",
             "postprocessors": postprocessors,
         }
-        options.update(_browser_cookie_option(cookies_browser))
+        options.update(_cookie_options(cookies_browser, cookies_file))
+        options.update(_javascript_runtime_options())
         if detect_platform(url) == "TikTok":
             options.setdefault("http_headers", {})["User-Agent"] = TIKTOK_COMPAT_USER_AGENT
 
@@ -574,6 +686,16 @@ class YouTubeDownloader:
             get_app_logger().exception(
                 "Download failed: platform=%s url=%s", detect_platform(url), _safe_url_label(url)
             )
+            cookie_message = _cookie_error_message(exc, cookies_browser, cookies_file)
+            if cookie_message:
+                raise RuntimeError(
+                    cookie_message + "\n\nTechnical details: " + str(exc)
+                ) from exc
+            dns_message = _dns_error_message(exc)
+            if dns_message:
+                raise RuntimeError(
+                    dns_message + "\n\nTechnical details: " + str(exc)
+                ) from exc
             if platform == "TikTok" and is_tiktok_challenge_error(exc):
                 raise RuntimeError(_tiktok_challenge_message(exc)) from exc
             raise
@@ -598,4 +720,12 @@ class YouTubeDownloader:
         )
         if candidates:
             return str(candidates[0])
-        raise RuntimeError("yt-dlp finished but no new output file was found in the save folder.")
+
+        # yt-dlp exits successfully when a matching file already exists and overwrite is off.
+        # Treat that as a completed download instead of reporting a false failure.
+        for existing_path in logger.already_downloaded:
+            if existing_path.is_file():
+                get_app_logger().info("Reusing existing download: %s", existing_path)
+                return str(existing_path)
+
+        raise RuntimeError("yt-dlp finished but no output file was found in the save folder.")
