@@ -282,8 +282,8 @@ class YouTubeDownloader:
         self,
         url: str,
         cookies_browser: str | None = None,
-        cookies_file: str | Path | None = None,
         allow_generic: bool = False,
+        cookies_file: str | Path | None = None,
     ) -> dict[str, Any]:
         """Fetch metadata for supported platforms or an arbitrary HTTP(S) page."""
         valid = is_supported_url(url) or (allow_generic and is_http_url(url))
@@ -445,8 +445,8 @@ class YouTubeDownloader:
         progress_callback: Callable[[dict[str, Any]], None] | None = None,
         cancel_event: Any = None,
         cookies_browser: str | None = None,
-        cookies_file: str | Path | None = None,
         allow_generic: bool = False,
+        cookies_file: str | Path | None = None,
     ) -> str:
         """Download supported platforms or a generic HTTP(S) page if enabled."""
         valid = is_supported_url(url) or (allow_generic and is_http_url(url))
