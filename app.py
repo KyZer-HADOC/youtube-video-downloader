@@ -54,7 +54,7 @@ from downloader import (
 
 
 APP_NAME = "KyZer YouBe"
-APP_VERSION = "2.0.5"
+APP_VERSION = "2.0.6"
 MAIN_SITE_URL = "https://kyzerhadoc.netlify.app/"
 BUG_REPORT_PHONE = "94706008383"
 BG = "#0b0d12"
