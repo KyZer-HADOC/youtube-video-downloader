@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -23,66 +22,24 @@ def create_windows_icon() -> None:
     )
 
 
-def bundle_node_runtime(app_dir: Path) -> None:
-    """Copy the configured Node.js 22+ executable beside the packaged app."""
-    node_source = shutil.which("node")
-    if not node_source:
-        raise FileNotFoundError(
-            "Node.js 22 or newer is required to build KyZer YouBe. "
-            "Install Node.js and make sure node.exe is on PATH."
-        )
-
-    version_result = subprocess.run(
-        [node_source, "--version"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if version_result.returncode != 0:
-        raise RuntimeError(
-            "The Node.js executable could not start: {}".format(
-                version_result.stderr.strip() or version_result.returncode
-            )
-        )
-
-    version = version_result.stdout.strip()
-    try:
-        major_version = int(version.lstrip("v").split(".", 1)[0])
-    except (TypeError, ValueError):
-        raise RuntimeError("Could not parse the Node.js version: {}".format(version))
-
-    if major_version < 22:
-        raise RuntimeError(
-            "KyZer YouBe requires Node.js 22 or newer; found {}.".format(version)
-        )
-
-    node_target = app_dir / "node.exe"
-    shutil.copy2(node_source, node_target)
-
-    verify_result = subprocess.run(
-        [str(node_target), "--version"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if verify_result.returncode != 0:
-        raise RuntimeError(
-            "The bundled Node.js executable failed to start: {}".format(
-                verify_result.stderr.strip() or verify_result.returncode
-            )
-        )
-
-    print(
-        "Bundled Node.js runtime: {} ({})".format(node_target, verify_result.stdout.strip()),
-        flush=True,
-    )
-
+def prune_unused_translations(app_dir: Path) -> None:
+    """Remove unused Qt language packs; this build's interface is English."""
+    removed = 0
+    for folder in app_dir.rglob("translations"):
+        if not folder.is_dir():
+            continue
+        for translation in folder.glob("*.qm"):
+            if translation.name not in {"qtbase_en.qm", "qtmultimedia_en.qm"}:
+                translation.unlink(missing_ok=True)
+                removed += 1
+    print("Removed {} unused Qt translation files.".format(removed), flush=True)
 
 def main() -> int:
     create_windows_icon()
     args = [
         sys.executable, "-m", "PyInstaller",
         "--noconfirm", "--clean", "--windowed", "--onedir",
+        "--optimize", "2",
         "--name", "KyZer YouBe",
         "--icon", str(ICO_ICON),
         "--add-data", "{};.".format(PNG_ICON),
@@ -90,11 +47,7 @@ def main() -> int:
         "--collect-all", "curl_cffi",
         # yt-dlp loads extractors dynamically, so keep its extractor package.
         "--collect-all", "yt_dlp",
-        # FFmpeg is loaded dynamically by the downloader; include its runtime and binary.
-        "--collect-all", "imageio_ffmpeg",
-        "--hidden-import", "imageio_ffmpeg",
-        "--hidden-import", "PySide6.QtMultimedia",
-        "--hidden-import", "PySide6.QtMultimediaWidgets",
+        # Media engines are downloaded and SHA-256 verified only when a user needs them.
         "--hidden-import", "certifi",
         str(ROOT / "app.py"),
     ]
@@ -105,8 +58,12 @@ def main() -> int:
     expected = ROOT / "dist" / "KyZer YouBe" / "KyZer YouBe.exe"
     if not expected.is_file():
         raise FileNotFoundError("PyInstaller finished without creating {}".format(expected))
-    bundle_node_runtime(expected.parent)
+    prune_unused_translations(expected.parent)
     print("Build ready: {}".format(expected), flush=True)
+    print(
+        "Optional Node.js and FFmpeg engines are securely installed on first use.",
+        flush=True,
+    )
     return 0
 
 
