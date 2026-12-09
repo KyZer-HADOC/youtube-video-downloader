@@ -10,6 +10,7 @@ import logging
 import logging.handlers
 import os
 import shutil
+import sys
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -87,6 +88,49 @@ def _browser_cookie_option(browser: str | None) -> dict[str, Any]:
     if name not in allowed:
         return {}
     return {"cookiesfrombrowser": (name,)}
+
+
+def _cookie_options(
+    browser: str | None,
+    cookies_file: str | Path | None,
+) -> dict[str, Any]:
+    """Prefer an explicitly selected Netscape cookies file over browser extraction."""
+    selected_file = str(cookies_file or "").strip()
+    if selected_file:
+        path = Path(selected_file).expanduser()
+        if not path.is_file():
+            raise FileNotFoundError(
+                "The selected cookies.txt file could not be found: {}".format(path)
+            )
+        return {"cookiefile": str(path.resolve())}
+    return _browser_cookie_option(browser)
+
+
+def _bundled_node_path() -> str | None:
+    """Find the app-bundled Node.js runtime, then fall back to system PATH."""
+    candidates: list[Path] = []
+    if getattr(sys, "frozen", False):
+        candidates.append(Path(sys.executable).resolve().parent / "node.exe")
+    candidates.append(Path(__file__).resolve().parent / "node.exe")
+
+    for candidate in candidates:
+        if candidate.is_file():
+            return str(candidate.resolve())
+
+    installed_node = shutil.which("node")
+    if installed_node:
+        candidate = Path(installed_node)
+        if candidate.is_file():
+            return str(candidate.resolve())
+    return None
+
+
+def _js_runtime_options() -> dict[str, Any]:
+    """Explicitly enable Node for yt-dlp's YouTube JavaScript challenge solver."""
+    node_path = _bundled_node_path()
+    if not node_path:
+        return {}
+    return {"js_runtimes": {"node": {"path": node_path}}}
 
 
 def _log_tiktok_impersonation_status() -> None:
@@ -238,6 +282,7 @@ class YouTubeDownloader:
         self,
         url: str,
         cookies_browser: str | None = None,
+        cookies_file: str | Path | None = None,
         allow_generic: bool = False,
     ) -> dict[str, Any]:
         """Fetch metadata for supported platforms or an arbitrary HTTP(S) page."""
@@ -257,8 +302,8 @@ class YouTubeDownloader:
         if platform == "Unsupported" and allow_generic:
             platform = "Other Website"
         get_app_logger().info(
-            "Fetching video information: platform=%s url=%s browser_cookies=%s",
-            platform, _safe_url_label(url), cookies_browser or "off",
+            "Fetching video information: platform=%s url=%s browser_cookies=%s manual_cookies=%s",
+            platform, _safe_url_label(url), cookies_browser or "off", bool(cookies_file),
         )
         if platform == "TikTok":
             _log_tiktok_impersonation_status()
@@ -284,7 +329,8 @@ class YouTubeDownloader:
             },
             "verbose": True,
         }
-        options.update(_browser_cookie_option(cookies_browser))
+        options.update(_cookie_options(cookies_browser, cookies_file))
+        options.update(_js_runtime_options())
         if platform == "TikTok":
             options.setdefault("http_headers", {})["User-Agent"] = TIKTOK_COMPAT_USER_AGENT
 
@@ -399,6 +445,7 @@ class YouTubeDownloader:
         progress_callback: Callable[[dict[str, Any]], None] | None = None,
         cancel_event: Any = None,
         cookies_browser: str | None = None,
+        cookies_file: str | Path | None = None,
         allow_generic: bool = False,
     ) -> str:
         """Download supported platforms or a generic HTTP(S) page if enabled."""
@@ -473,7 +520,8 @@ class YouTubeDownloader:
             "merge_output_format": "mp4",
             "postprocessors": postprocessors,
         }
-        options.update(_browser_cookie_option(cookies_browser))
+        options.update(_cookie_options(cookies_browser, cookies_file))
+        options.update(_js_runtime_options())
         if detect_platform(url) == "TikTok":
             options.setdefault("http_headers", {})["User-Agent"] = TIKTOK_COMPAT_USER_AGENT
 
@@ -559,9 +607,9 @@ class YouTubeDownloader:
         if platform == "Unsupported" and allow_generic:
             platform = "Other Website"
         get_app_logger().info(
-            "Starting download: platform=%s url=%s audio_only=%s subtitles=%s cookies=%s",
+            "Starting download: platform=%s url=%s audio_only=%s subtitles=%s browser_cookies=%s manual_cookies=%s",
             platform, _safe_url_label(url), audio_only,
-            download_subtitles, cookies_browser or "off",
+            download_subtitles, cookies_browser or "off", bool(cookies_file),
         )
         if platform == "TikTok":
             _log_tiktok_impersonation_status()
