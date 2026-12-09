@@ -33,7 +33,26 @@ class RuntimeAndCookieTests(unittest.TestCase):
 
     def test_bundled_node_path_is_explicitly_enabled_for_yt_dlp(self):
         node_path = str(Path(tempfile.gettempdir()) / "node.exe")
-        with patch("downloader._bundled_node_path", return_value=node_path):
+        with patch("downloader._ensure_node_runtime", return_value=node_path):
+            self.assertEqual(
+                _js_runtime_options(),
+                {"js_runtimes": {"node": {"path": node_path}}},
+            )
+
+
+    def test_optional_engine_checksums_are_pinned(self):
+        from downloader import (
+            NODE_RUNTIME_SHA256,
+            FFMPEG_WHEEL_SHA256,
+        )
+        self.assertEqual(len(NODE_RUNTIME_SHA256), 64)
+        self.assertEqual(len(FFMPEG_WHEEL_SHA256), 64)
+        self.assertTrue(all(ch in "0123456789abcdef" for ch in NODE_RUNTIME_SHA256))
+        self.assertTrue(all(ch in "0123456789abcdef" for ch in FFMPEG_WHEEL_SHA256))
+
+    def test_downloaded_node_runtime_is_selected_for_yt_dlp(self):
+        node_path = str(Path(tempfile.gettempdir()) / "node.exe")
+        with patch("downloader._ensure_node_runtime", return_value=node_path):
             self.assertEqual(
                 _js_runtime_options(),
                 {"js_runtimes": {"node": {"path": node_path}}},
