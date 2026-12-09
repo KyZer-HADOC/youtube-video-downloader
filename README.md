@@ -24,6 +24,17 @@ A Windows desktop video and audio downloader by **KyZer_HADOC**.
 
 > **Important:** In the **Assets** section, choose **KyZer-YouBe-Setup.exe**. Do not choose the source-code ZIP or TAR.GZ files if you just want to install the app.
 
+### Lightweight installer and optional engines
+
+The Setup.exe does not include the large media and JavaScript runtimes:
+
+- Node.js is downloaded from the official Node.js server only when a YouTube link needs its JavaScript challenge runtime.
+- FFmpeg is downloaded from PyPI only when a download needs separate audio/video merging, MP3 conversion or clip trimming.
+- Both downloads are SHA-256 verified and cached locally in `%LOCALAPPDATA%\KyZer YouBe\engines`.
+- If FFmpeg cannot be downloaded, ordinary single-file video downloads can still use a progressive format when the source provides one. MP3 conversion and clip trimming require FFmpeg.
+
+These optional engines are not part of the initial installer download.
+
 ## Features
 
 - **YouTube, TikTok and Facebook:** download supported public videos and posts.
