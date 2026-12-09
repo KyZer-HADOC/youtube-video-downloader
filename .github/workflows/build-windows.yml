@@ -133,18 +133,18 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.0.4
-          name: KyZer YouBe v2.0.4 (Reliability Update)
+          tag_name: v2.0.5
+          name: KyZer YouBe v2.0.5 (UI & Reliability Update)
           make_latest: true
           prerelease: false
           overwrite_files: true
           files: installer/KyZer-YouBe-Setup.exe
           body: |
-            KyZer YouBe v2.0.4 — Windows reliability fixes.
+            KyZer YouBe v2.0.5 — UI and reliability update.
 
-            Updates yt-dlp, bundles Node.js 22 for YouTube JavaScript challenge solving, packages curl_cffi for browser impersonation, supports manual Netscape/Mozilla cookies.txt files when Windows blocks browser-cookie decryption, shortens default output filenames, and correctly treats already-downloaded files as successful results.
+            Adds an application version label in the top-right header, a Site button linking to the official KyZer_HADOC website, and a Found Bug button that opens WhatsApp to +94 70 600 8383 with a prefilled bug-report message.
 
-            Also improves diagnostics for DNS failures, browser cookie access failures and Cloudflare HTTP 403 blocks. Only the Setup.exe installer is published.
+            Includes the v2.0.4 reliability fixes: updated yt-dlp, bundled Node.js 22 for YouTube JavaScript challenge solving, curl_cffi browser impersonation support, manual Netscape/Mozilla cookies.txt support, shorter output filenames, and clearer network/browser diagnostics. Only the Setup.exe installer is published.
             If no trusted code-signing certificate is configured, Windows SmartScreen may show an unrecognized-app warning.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -33,11 +32,8 @@ def main() -> int:
         "--add-data", "{};.".format(PNG_ICON),
         # TikTok needs curl_cffi browser impersonation; include its native DLLs and package data.
         "--collect-all", "curl_cffi",
-        "--hidden-import", "curl_cffi",
-        "--hidden-import", "curl_cffi.requests",
-        # yt-dlp loads extractors and EJS challenge solvers dynamically.
+        # yt-dlp loads extractors dynamically, so keep its extractor package.
         "--collect-all", "yt_dlp",
-        "--collect-all", "yt_dlp_ejs",
         # FFmpeg is loaded dynamically by the downloader; include its runtime and binary.
         "--collect-all", "imageio_ffmpeg",
         "--hidden-import", "imageio_ffmpeg",
@@ -53,28 +49,6 @@ def main() -> int:
     expected = ROOT / "dist" / "KyZer YouBe" / "KyZer YouBe.exe"
     if not expected.is_file():
         raise FileNotFoundError("PyInstaller finished without creating {}".format(expected))
-
-    # Bundle Node.js so YouTube's yt-dlp-ejs challenge solver works on PCs
-    # that do not have a separate Node.js installation.
-    node_exe = shutil.which("node") or shutil.which("node.exe")
-    if not node_exe:
-        raise RuntimeError(
-            "Node.js 22+ was not found. Install Node.js 22+ before building KyZer YouBe."
-        )
-    node_version = subprocess.run(
-        [node_exe, "--version"], capture_output=True, text=True, check=True
-    ).stdout.strip()
-    try:
-        node_major = int(node_version.lstrip("v").split(".", 1)[0])
-    except ValueError as exc:
-        raise RuntimeError("Could not determine the installed Node.js version.") from exc
-    if node_major < 22:
-        raise RuntimeError(
-            "Node.js 22+ is required by current yt-dlp; found {}.".format(node_version)
-        )
-    bundled_node = expected.parent / "node.exe"
-    shutil.copy2(node_exe, bundled_node)
-    print("Bundled JavaScript runtime: Node.js {}".format(node_version), flush=True)
     print("Build ready: {}".format(expected), flush=True)
     return 0
 

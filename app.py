@@ -54,6 +54,9 @@ from downloader import (
 
 
 APP_NAME = "KyZer YouBe"
+APP_VERSION = "2.0.5"
+MAIN_SITE_URL = "https://kyzerhadoc.netlify.app/"
+BUG_REPORT_PHONE = "94706008383"
 BG = "#0b0d12"
 SURFACE = "#131720"
 CARD = "#171d28"
@@ -493,6 +496,23 @@ class KyZerYouBe(QMainWindow):
         self.header_status = QLabel("●  ALL SYSTEMS READY")
         self.header_status.setObjectName("HeaderStatus")
         header_layout.addWidget(self.header_status)
+
+        version_label = QLabel("v{}".format(APP_VERSION))
+        version_label.setObjectName("HeaderVersion")
+        version_label.setToolTip("KyZer YouBe application version")
+        header_layout.addWidget(version_label)
+
+        site_button = QPushButton("Site")
+        site_button.setObjectName("HeaderAction")
+        site_button.setToolTip("Open the official KyZer_HADOC website")
+        site_button.clicked.connect(self.open_main_site)
+        header_layout.addWidget(site_button)
+
+        bug_button = QPushButton("Found Bug")
+        bug_button.setObjectName("HeaderBug")
+        bug_button.setToolTip("Report a bug to KyZer_HADOC on WhatsApp")
+        bug_button.clicked.connect(self.report_bug)
+        header_layout.addWidget(bug_button)
         outer.addWidget(header)
 
         body = QHBoxLayout()
@@ -541,6 +561,20 @@ class KyZerYouBe(QMainWindow):
 
         self.setStyleSheet(self._stylesheet())
 
+    def open_main_site(self) -> None:
+        QDesktopServices.openUrl(QUrl(MAIN_SITE_URL))
+
+    def report_bug(self) -> None:
+        message = (
+            "Hi KyZer_HADOC! I found a bug in KyZer YouBe PC v{}."
+            "\n\nPlatform: Windows"
+            "\nBug details: "
+        ).format(APP_VERSION)
+        whatsapp_url = "https://wa.me/{}?text={}".format(
+            BUG_REPORT_PHONE, urllib.parse.quote(message)
+        )
+        QDesktopServices.openUrl(QUrl(whatsapp_url))
+
     def _stylesheet(self) -> str:
         return """
         QWidget#Root { background: #0b0d12; color: #f3f5f8; font-family: 'Segoe UI'; }
@@ -548,6 +582,20 @@ class KyZerYouBe(QMainWindow):
         QLabel#BrandName { color: #f3f5f8; font-size: 25px; font-weight: 800; }
         QLabel#BrandSub { color: #f04458; font-size: 9px; font-weight: 800; letter-spacing: 2px; }
         QLabel#HeaderStatus { color: #45d49a; font-size: 10px; font-weight: 700; }
+        QLabel#HeaderVersion {
+            color: #c4ceda; background: #1c2431; border: 1px solid #354256;
+            border-radius: 7px; padding: 7px 9px; font-size: 10px; font-weight: 800;
+        }
+        QPushButton#HeaderAction {
+            color: #cbd8e8; background: #172332; border: 1px solid #38516c;
+            padding: 9px 12px; font-size: 10px;
+        }
+        QPushButton#HeaderAction:hover { background: #20364d; border-color: #67b7ff; }
+        QPushButton#HeaderBug {
+            color: #ffffff; background: #a92d42; border: 1px solid #ed5269;
+            padding: 9px 12px; font-size: 10px;
+        }
+        QPushButton#HeaderBug:hover { background: #d83b55; border-color: #ff7a8b; }
         QFrame#Sidebar { background: #10151d; border-right: 1px solid #283242; }
         QPushButton#NavButton {
             text-align: left; color: #929eae; background: transparent;

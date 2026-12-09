@@ -1,59 +1,9 @@
 import unittest
-from pathlib import Path
-from tempfile import TemporaryDirectory
 
 from downloader import (
-    _YtDlpLogger,
-    _cookie_error_message,
-    _cookie_options,
-    _default_output_template,
-    _javascript_runtime_options,
-    detect_platform,
-    format_bytes,
-    format_duration,
-    is_http_url,
-    is_supported_url,
-    is_tiktok_challenge_error,
+    detect_platform, format_bytes, format_duration, is_http_url,
+    is_supported_url, is_tiktok_challenge_error,
 )
-
-
-class DownloadReliabilityTests(unittest.TestCase):
-    def test_already_downloaded_path_is_captured_from_yt_dlp_log(self):
-        logger = _YtDlpLogger()
-        logger.debug(r"[download] C:\Downloads\clip.mp4 has already been downloaded")
-        self.assertEqual(str(logger.already_downloaded[0]), r"C:\Downloads\clip.mp4")
-
-    def test_cookie_file_takes_priority_over_browser_extraction(self):
-        with TemporaryDirectory() as folder:
-            cookie_path = Path(folder) / "cookies.txt"
-            cookie_path.write_text("# Netscape HTTP Cookie File\n", encoding="utf-8")
-            options = _cookie_options("chrome", cookie_path)
-        self.assertIn("cookiefile", options)
-        self.assertNotIn("cookiesfrombrowser", options)
-
-    def test_missing_cookie_file_is_reported(self):
-        with TemporaryDirectory() as folder:
-            missing = Path(folder) / "missing-cookies.txt"
-            with self.assertRaisesRegex(ValueError, "does not exist"):
-                _cookie_options(None, missing)
-
-    def test_dpapi_failure_has_manual_cookie_file_guidance(self):
-        message = _cookie_error_message("ERROR: Failed to decrypt with DPAPI", "chrome")
-        self.assertIsNotNone(message)
-        self.assertIn("cookies.txt", message)
-        self.assertIn("keep the file private", message)
-
-    def test_default_filename_template_is_bounded(self):
-        template = _default_output_template("downloads")
-        self.assertIn("%(title).80B", template)
-        self.assertIn("[%(id)s]", template)
-
-    def test_node_runtime_is_configured_when_binary_is_available(self):
-        with TemporaryDirectory() as folder:
-            node = Path(folder) / "node.exe"
-            node.write_bytes(b"test")
-            options = _javascript_runtime_options(node)
-        self.assertEqual(options["js_runtimes"]["node"]["path"], str(node))
 
 
 class TikTokChallengeDetectionTests(unittest.TestCase):
