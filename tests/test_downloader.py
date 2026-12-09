@@ -4,11 +4,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 from downloader import (
-    _cookie_options, _js_runtime_options,
+    _cookie_options, _js_runtime_options, _run_with_cookie_fallback,
+    YouTubeDownloader,
     detect_platform, format_bytes, format_duration, is_http_url,
     is_supported_url, is_tiktok_challenge_error,
 )
-
 
 
 class RuntimeAndCookieTests(unittest.TestCase):
@@ -57,6 +57,46 @@ class RuntimeAndCookieTests(unittest.TestCase):
                 _js_runtime_options(),
                 {"js_runtimes": {"node": {"path": node_path}}},
             )
+
+
+
+    def test_cookie_failure_retries_public_download_without_cookies(self):
+        options = {"cookiefile": "expired-cookies.txt", "format": "best"}
+        attempts = []
+
+        def operation(current_options):
+            has_cookie = "cookiefile" in current_options
+            attempts.append(has_cookie)
+            if has_cookie:
+                raise RuntimeError("expired cookie session")
+            return 0
+
+        result = _run_with_cookie_fallback(
+            options, operation, "Video download", success=lambda value: value == 0
+        )
+        self.assertEqual(result, 0)
+        self.assertEqual(attempts, [True, False])
+        self.assertNotIn("cookiefile", options)
+
+    def test_cookie_fallback_is_not_used_when_no_cookies_are_selected(self):
+        options = {"format": "best"}
+        attempts = []
+
+        def operation(current_options):
+            attempts.append(dict(current_options))
+            raise RuntimeError("network unavailable")
+
+        with self.assertRaisesRegex(RuntimeError, "network unavailable"):
+            _run_with_cookie_fallback(options, operation, "Video download")
+        self.assertEqual(len(attempts), 1)
+
+    def test_normal_ffmpeg_lookup_does_not_download_engine(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with patch("downloader.shutil.which", return_value=None), \
+                 patch("downloader._engine_directory", return_value=Path(directory)), \
+                 patch("downloader._ensure_ffmpeg_runtime") as ensure:
+                self.assertIsNone(YouTubeDownloader.ffmpeg_path())
+                ensure.assert_not_called()
 
 
 class TikTokChallengeDetectionTests(unittest.TestCase):

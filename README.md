@@ -37,6 +37,9 @@ These optional engines are not part of the initial installer download.
 
 ## Features
 
+- **PC-focused interface:** Video and Audio are exclusive choices; Clip Selector stays collapsed until opened.
+- **Connection feedback:** the progress panel shows when the app is connecting or preparing an optional engine before media bytes arrive.
+
 - **YouTube, TikTok and Facebook:** download supported public videos and posts.
 - **Other DL:** use yt-dlp's supported extractors and generic webpage detection for many additional sites and direct media URLs.
 - **Separate video/audio options:** download video, MP3 audio, or both; select video resolution and audio bitrate separately.
@@ -49,17 +52,6 @@ These optional engines are not part of the initial installer download.
 - **Diagnostics:** rotating `log.txt` file for troubleshooting.
 
 No downloader can support literally every website. Private, DRM-protected, encrypted, login-only, CAPTCHA-protected or unsupported players may prevent extraction. Follow the website's rules and only download content you have permission to save.
-
-## WhatsApp Status — important
-
-The WhatsApp tab has a different limitation:
-
-- KyZer YouBe checks whether **WhatsApp Desktop is installed on this PC**.
-- WhatsApp Desktop does not provide a public API that lets this app fetch your account's Status updates directly.
-- The app can scan a local status-media folder only when that folder actually exists and is accessible on the PC.
-- If no such folder is exposed, the app cannot automatically fetch statuses from WhatsApp's servers. You may need to export/copy status files to the PC yourself.
-
-The app does not ask for your WhatsApp password, QR login or private account session.
 
 ## TikTok and HTTP 429 errors
 

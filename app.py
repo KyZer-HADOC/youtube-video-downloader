@@ -5,11 +5,9 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import sys
 import threading
 import urllib.parse
-import webbrowser
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -20,6 +18,7 @@ from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtMultimediaWidgets import QVideoWidget
 from PySide6.QtWidgets import (
     QApplication,
+    QButtonGroup,
     QCheckBox,
     QComboBox,
     QDoubleSpinBox,
@@ -54,7 +53,7 @@ from downloader import (
 
 
 APP_NAME = "KyZer YouBe"
-APP_VERSION = "2.0.6"
+APP_VERSION = "2.0.7"
 MAIN_SITE_URL = "https://kyzerhadoc.netlify.app/"
 BUG_REPORT_PHONE = "94706008383"
 BG = "#0b0d12"
@@ -252,9 +251,6 @@ class KyZerYouBe(QMainWindow):
             or (Path.home() / "Downloads" / "KyZer YouBe")
         )
         Path(self.output_dir).mkdir(parents=True, exist_ok=True)
-        self.status_folder = ""
-        self.whatsapp_installed = False
-
         self.player = QMediaPlayer(self)
         self.audio_output = QAudioOutput(self)
         self.audio_output.setVolume(0.8)
@@ -267,7 +263,6 @@ class KyZerYouBe(QMainWindow):
         self._build_shell()
         self._show_page(0)
         self._refresh_history()
-        self._detect_whatsapp_desktop(auto_scan=True)
 
     def _load_app_settings(self) -> dict[str, Any]:
         try:
@@ -497,11 +492,6 @@ class KyZerYouBe(QMainWindow):
         self.header_status.setObjectName("HeaderStatus")
         header_layout.addWidget(self.header_status)
 
-        version_label = QLabel("v{}".format(APP_VERSION))
-        version_label.setObjectName("HeaderVersion")
-        version_label.setToolTip("KyZer YouBe application version")
-        header_layout.addWidget(version_label)
-
         site_button = QPushButton("Site")
         site_button.setObjectName("HeaderAction")
         site_button.setToolTip("Open the official KyZer_HADOC website")
@@ -532,7 +522,6 @@ class KyZerYouBe(QMainWindow):
             ("⌂", "Downloader"),
             ("⇩", "Download Later"),
             ("◎", "Other DL"),
-            ("◉", "WhatsApp Status"),
             ("◷", "Download History"),
             ("⚙", "Settings"),
         ]
@@ -554,7 +543,6 @@ class KyZerYouBe(QMainWindow):
         self.pages.addWidget(self._build_downloader_page())
         self.pages.addWidget(self._build_download_later_page())
         self.pages.addWidget(self._build_other_dl_page())
-        self.pages.addWidget(self._build_whatsapp_page())
         self.pages.addWidget(self._build_history_page())
         self.pages.addWidget(self._build_settings_page())
         body.addWidget(self.pages, 1)
@@ -582,10 +570,6 @@ class KyZerYouBe(QMainWindow):
         QLabel#BrandName { color: #f3f5f8; font-size: 25px; font-weight: 800; }
         QLabel#BrandSub { color: #f04458; font-size: 9px; font-weight: 800; letter-spacing: 2px; }
         QLabel#HeaderStatus { color: #45d49a; font-size: 10px; font-weight: 700; }
-        QLabel#HeaderVersion {
-            color: #c4ceda; background: #1c2431; border: 1px solid #354256;
-            border-radius: 7px; padding: 7px 9px; font-size: 10px; font-weight: 800;
-        }
         QPushButton#HeaderAction {
             color: #cbd8e8; background: #172332; border: 1px solid #38516c;
             padding: 9px 12px; font-size: 10px;
@@ -804,9 +788,17 @@ class KyZerYouBe(QMainWindow):
         trim_top = QHBoxLayout()
         trim_top.addWidget(self._label("CLIP SELECTOR", "SectionTitle"))
         trim_top.addStretch(1)
-        self.trim_check = QCheckBox("Download selected part only")
-        trim_top.addWidget(self.trim_check)
+        self.trim_toggle = QPushButton("▼  Show clip options")
+        self.trim_toggle.setObjectName("Ghost")
+        self.trim_toggle.setCheckable(True)
+        trim_top.addWidget(self.trim_toggle)
         trim_layout.addLayout(trim_top)
+
+        trim_content = QWidget()
+        trim_content_layout = QVBoxLayout(trim_content)
+        trim_content_layout.setContentsMargins(0, 8, 0, 0)
+        self.trim_check = QCheckBox("Download selected part only")
+        trim_content_layout.addWidget(self.trim_check)
 
         trim_row = QHBoxLayout()
         self.start_spin = QDoubleSpinBox()
@@ -827,12 +819,22 @@ class KyZerYouBe(QMainWindow):
         trim_row.addWidget(self.set_start_button)
         trim_row.addWidget(self.end_spin)
         trim_row.addWidget(self.set_end_button)
-        trim_layout.addLayout(trim_row)
-        trim_layout.addWidget(self._label(
+        trim_content_layout.addLayout(trim_row)
+        trim_content_layout.addWidget(self._label(
             "Preview the stream, seek to the exact moment, then set Start and End. "
-            "The clip is cut by the media engine; FFmpeg makes cuts more accurate.",
+            "Clip trimming needs the optional FFmpeg engine on first use.",
             "Muted"
         ))
+        trim_content.setVisible(False)
+        self.trim_toggle.toggled.connect(
+            lambda expanded: (
+                trim_content.setVisible(expanded),
+                self.trim_toggle.setText(
+                    "▲  Hide clip options" if expanded else "▼  Show clip options"
+                ),
+            )
+        )
+        trim_layout.addWidget(trim_content)
         layout.addWidget(trim_card)
 
         options_card, options_layout = make_card(padding=15)
@@ -847,6 +849,10 @@ class KyZerYouBe(QMainWindow):
         media_selection.addWidget(self.audio_check)
         media_selection.addStretch(1)
         options_layout.addLayout(media_selection)
+        self.media_choice_group = QButtonGroup(self)
+        self.media_choice_group.setExclusive(True)
+        self.media_choice_group.addButton(self.video_check)
+        self.media_choice_group.addButton(self.audio_check)
 
         options_row = QHBoxLayout()
         self.quality_combo = QComboBox()
@@ -871,7 +877,8 @@ class KyZerYouBe(QMainWindow):
         options_layout.addLayout(options_row)
         self.video_check.toggled.connect(self.quality_combo.setEnabled)
         self.audio_check.toggled.connect(self.audio_quality_combo.setEnabled)
-        self.audio_quality_combo.setEnabled(False)
+        self.quality_combo.setEnabled(self.video_check.isChecked())
+        self.audio_quality_combo.setEnabled(self.audio_check.isChecked())
 
         extras = QHBoxLayout()
         self.subtitles_check = QCheckBox("Download subtitles (EN / SI)")
@@ -1091,6 +1098,10 @@ class KyZerYouBe(QMainWindow):
         toggles.addWidget(self.other_audio_check)
         toggles.addStretch(1)
         options_layout.addLayout(toggles)
+        self.other_media_choice_group = QButtonGroup(self)
+        self.other_media_choice_group.setExclusive(True)
+        self.other_media_choice_group.addButton(self.other_video_check)
+        self.other_media_choice_group.addButton(self.other_audio_check)
 
         quality_row = QHBoxLayout()
         quality_row.addWidget(self._label("VIDEO QUALITY", "FieldLabel"))
@@ -1108,6 +1119,8 @@ class KyZerYouBe(QMainWindow):
         options_layout.addLayout(quality_row)
         self.other_video_check.toggled.connect(self.other_video_quality.setEnabled)
         self.other_audio_check.toggled.connect(self.other_audio_quality.setEnabled)
+        self.other_video_quality.setEnabled(self.other_video_check.isChecked())
+        self.other_audio_quality.setEnabled(self.other_audio_check.isChecked())
 
         extras = QHBoxLayout()
         self.other_subtitles_check = QCheckBox("Download subtitles (if available)")
@@ -1158,87 +1171,6 @@ class KyZerYouBe(QMainWindow):
         actions.addWidget(self.other_download_button)
         progress_layout.addLayout(actions)
         layout.addWidget(progress)
-        layout.addStretch(1)
-        return self._scroll_page(page)
-
-    def _build_whatsapp_page(self) -> QWidget:
-        page, layout = self._page_container()
-        layout.addWidget(self._label("WhatsApp Status Saver", "HeroTitle"))
-        layout.addWidget(self._label(
-            "Save status photos and videos that are already available in a local WhatsApp media folder.",
-            "HeroSub"
-        ))
-
-        notice, notice_layout = make_card(padding=17)
-        notice_label = QLabel(
-            "KyZer YouBe automatically checks whether WhatsApp Desktop is installed on this PC. "
-            "It can scan a local status-media folder if WhatsApp or a user export makes one "
-            "available. WhatsApp Desktop does not expose a supported public status-download API, "
-            "so the app will not pretend that private chat-cache files are statuses."
-        )
-        notice_label.setWordWrap(True)
-        notice_label.setStyleSheet("color:#bdc7d4; font-size:11px; line-height:1.5;")
-        notice_layout.addWidget(notice_label)
-        self.whatsapp_status_label = QLabel("Checking WhatsApp Desktop…")
-        self.whatsapp_status_label.setWordWrap(True)
-        self.whatsapp_status_label.setStyleSheet(
-            "color:#45d49a; font-size:11px; font-weight:700; padding-top:5px;"
-        )
-        notice_layout.addWidget(self.whatsapp_status_label)
-        wa_actions = QHBoxLayout()
-        self.open_whatsapp_button = QPushButton("Open WhatsApp Desktop")
-        self.open_whatsapp_button.clicked.connect(self.open_whatsapp_desktop)
-        wa_actions.addWidget(self.open_whatsapp_button)
-        self.detect_whatsapp_button = QPushButton("Detect Again")
-        self.detect_whatsapp_button.clicked.connect(
-            lambda: self._detect_whatsapp_desktop(auto_scan=True)
-        )
-        wa_actions.addWidget(self.detect_whatsapp_button)
-        self.install_whatsapp_button = QPushButton("Get WhatsApp for PC")
-        self.install_whatsapp_button.setObjectName("Primary")
-        self.install_whatsapp_button.clicked.connect(self.get_whatsapp_desktop)
-        wa_actions.addWidget(self.install_whatsapp_button)
-        wa_actions.addStretch(1)
-        notice_layout.addLayout(wa_actions)
-        layout.addWidget(notice)
-
-        folder_card, folder_layout = make_card()
-        folder_layout.addWidget(self._label("STATUS MEDIA FOLDER", "FieldLabel"))
-        row = QHBoxLayout()
-        self.status_folder_edit = QLineEdit()
-        self.status_folder_edit.setPlaceholderText("Select your copied WhatsApp .Statuses folder…")
-        row.addWidget(self.status_folder_edit, 1)
-        browse = QPushButton("Browse")
-        browse.clicked.connect(self.browse_status_folder)
-        row.addWidget(browse)
-        self.browse_status_button = browse
-        scan = QPushButton("↻  Scan Folder")
-        scan.setObjectName("Primary")
-        scan.clicked.connect(self.scan_status_folder)
-        row.addWidget(scan)
-        self.scan_status_button = scan
-        folder_layout.addLayout(row)
-        layout.addWidget(folder_card)
-
-        results_card, results_layout = make_card()
-        head = QHBoxLayout()
-        head.addWidget(self._label("FOUND STATUS MEDIA", "SectionTitle"))
-        head.addStretch(1)
-        self.status_count = self._label("0 items")
-        head.addWidget(self.status_count)
-        results_layout.addLayout(head)
-        self.status_list = QListWidget()
-        self.status_list.setMinimumHeight(270)
-        results_layout.addWidget(self.status_list)
-        save_row = QHBoxLayout()
-        save_row.addStretch(1)
-        self.save_status_button = QPushButton("Save Selected to Downloads")
-        self.save_status_button.setObjectName("Primary")
-        self.save_status_button.setEnabled(False)
-        self.save_status_button.clicked.connect(self.save_selected_status)
-        save_row.addWidget(self.save_status_button)
-        results_layout.addLayout(save_row)
-        layout.addWidget(results_card)
         layout.addStretch(1)
         return self._scroll_page(page)
 
@@ -1618,7 +1550,7 @@ class KyZerYouBe(QMainWindow):
         if download_audio:
             media_names.append("audio")
         self.download_status.setText(
-            "Starting {} item(s) ({})…".format(len(urls), " + ".join(media_names))
+            "Connecting for {} item(s) ({})…".format(len(urls), " + ".join(media_names))
         )
         self.header_status.setText("●  DOWNLOAD IN PROGRESS")
 
@@ -1658,6 +1590,9 @@ class KyZerYouBe(QMainWindow):
         self.eta_metric.setText(eta)
 
     def _download_progress(self, data: dict[str, Any]) -> None:
+        if data.get("status") in ("connecting", "preparing_engine", "engine_fallback"):
+            self.download_status.setText(data.get("message", "Preparing download…"))
+            return
         queue_index = data.get("queue_index")
         queue_total = data.get("queue_total")
         queue_prefix = (
@@ -1837,7 +1772,7 @@ class KyZerYouBe(QMainWindow):
         self.other_cancel_button.setEnabled(True)
         self.other_progress.setValue(0)
         self.other_percent.setText("0%")
-        self.other_download_status.setText("Starting download…")
+        self.other_download_status.setText("Connecting to the website…")
         self.output_dir = output
 
         parsed_url = urllib.parse.urlsplit(url)
@@ -1869,6 +1804,9 @@ class KyZerYouBe(QMainWindow):
         self.download_worker.start()
 
     def _other_download_progress(self, data: dict[str, Any]) -> None:
+        if data.get("status") in ("connecting", "preparing_engine", "engine_fallback"):
+            self.other_download_status.setText(data.get("message", "Preparing download…"))
+            return
         if data.get("status") == "processing":
             self.other_download_status.setText("Media received — merging/processing…")
             return
@@ -1922,169 +1860,11 @@ class KyZerYouBe(QMainWindow):
             self.other_cancel_button.setEnabled(False)
             self.other_download_status.setText("Cancelling download…")
 
-    def _detect_whatsapp_desktop(self, auto_scan: bool = False) -> None:
-        local = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
-        roaming = Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming"))
-        candidates = [
-            local / "Programs" / "WhatsApp" / "WhatsApp.exe",
-            local / "WhatsApp" / "WhatsApp.exe",
-            roaming / "WhatsApp" / "WhatsApp.exe",
-            Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "WindowsApps",
-        ]
-        executable = next(
-            (path for path in candidates if path.is_file() and path.name.lower() == "whatsapp.exe"),
-            None,
-        )
-
-        package_root = local / "Packages"
-        packages = []
-        if package_root.is_dir():
-            try:
-                packages = [
-                    p for p in package_root.iterdir()
-                    if p.is_dir() and "whatsappdesktop" in p.name.lower()
-                ]
-            except OSError:
-                packages = []
-        installed = bool(executable or packages)
-
-        status_candidates = [
-            local / "WhatsApp" / "Media" / ".Statuses",
-            roaming / "WhatsApp" / "Media" / ".Statuses",
-            Path.home() / "Documents" / "WhatsApp" / "Media" / ".Statuses",
-        ]
-        for package in packages:
-            status_candidates.extend([
-                package / "LocalState" / "shared" / ".Statuses",
-                package / "LocalState" / "shared" / "Statuses",
-                package / "LocalCache" / "Roaming" / "WhatsApp" / "Media" / ".Statuses",
-            ])
-        detected_folder = next((p for p in status_candidates if p.is_dir()), None)
-
-        self.whatsapp_installed = installed
-        if not installed:
-            self.whatsapp_status_label.setText(
-                "✕ WhatsApp Desktop was NOT detected on this PC. Install WhatsApp for PC "
-                "to enable this section."
-            )
-            self.whatsapp_status_label.setStyleSheet(
-                "color:#ff7786; font-size:11px; font-weight:700; padding-top:5px;"
-            )
-            self.open_whatsapp_button.setEnabled(False)
-            self.install_whatsapp_button.setVisible(True)
-            self.status_folder_edit.setEnabled(False)
-            self.browse_status_button.setEnabled(False)
-            self.scan_status_button.setEnabled(False)
-            self.save_status_button.setEnabled(False)
-            self.status_list.clear()
-            self.status_count.setText("0 items")
-            return
-
-        self.whatsapp_status_label.setText(
-            "✓ WhatsApp Desktop detected on this PC."
-            + (
-                " A local status-media folder was found."
-                if detected_folder else
-                " No public .Statuses folder is exposed by this desktop installation; "
-                "you can still select a folder exported to this PC."
-            )
-        )
-        self.whatsapp_status_label.setStyleSheet(
-            "color:#45d49a; font-size:11px; font-weight:700; padding-top:5px;"
-        )
-        self.open_whatsapp_button.setEnabled(True)
-        self.install_whatsapp_button.setVisible(False)
-        self.status_folder_edit.setEnabled(True)
-        self.browse_status_button.setEnabled(True)
-        self.scan_status_button.setEnabled(True)
-        self.save_status_button.setEnabled(True)
-        if detected_folder and auto_scan:
-            self.status_folder_edit.setText(str(detected_folder))
-            self.scan_status_folder()
-
-    def open_whatsapp_desktop(self) -> None:
-        local = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
-        candidates = [
-            local / "Programs" / "WhatsApp" / "WhatsApp.exe",
-            local / "WhatsApp" / "WhatsApp.exe",
-        ]
-        executable = next((p for p in candidates if p.is_file()), None)
-        if executable:
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(executable)))
-        else:
-            QDesktopServices.openUrl(QUrl("whatsapp://"))
-
-    def get_whatsapp_desktop(self) -> None:
-        QDesktopServices.openUrl(QUrl("https://www.whatsapp.com/download"))
-
     def open_log_file(self) -> None:
         log_path = app_data_dir() / "log.txt"
         if not log_path.exists():
             get_app_logger().info("Log opened by user")
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(log_path)))
-
-    def browse_status_folder(self) -> None:
-        folder = QFileDialog.getExistingDirectory(
-            self, "Select copied WhatsApp .Statuses folder",
-            self.status_folder_edit.text() or str(Path.home())
-        )
-        if folder:
-            self.status_folder_edit.setText(folder)
-
-    def scan_status_folder(self) -> None:
-        if not self.whatsapp_installed:
-            QMessageBox.information(
-                self, APP_NAME, "You need WhatsApp Desktop installed on this PC first."
-            )
-            return
-        folder = Path(self.status_folder_edit.text().strip()).expanduser()
-        if not folder.is_dir():
-            QMessageBox.warning(self, APP_NAME, "Choose a valid local status media folder.")
-            return
-        allowed = {".jpg", ".jpeg", ".png", ".webp", ".mp4", ".3gp", ".mov"}
-        found = sorted(
-            (item for item in folder.iterdir() if item.is_file() and item.suffix.lower() in allowed),
-            key=lambda item: item.stat().st_mtime,
-            reverse=True,
-        )
-        self.status_list.clear()
-        for item in found:
-            kind = "VIDEO" if item.suffix.lower() in {".mp4", ".3gp", ".mov"} else "PHOTO"
-            row = QListWidgetItem("{}   •   {}   •   {}".format(kind, item.name, self._file_size(item.stat().st_size)))
-            row.setData(Qt.UserRole, str(item))
-            self.status_list.addItem(row)
-        self.status_count.setText("{} items".format(len(found)))
-        self.status_folder = str(folder)
-
-    @staticmethod
-    def _file_size(size: int) -> str:
-        from downloader import format_bytes
-        return format_bytes(size)
-
-    def save_selected_status(self) -> None:
-        if not self.whatsapp_installed:
-            QMessageBox.information(
-                self, APP_NAME, "You need WhatsApp Desktop installed on this PC first."
-            )
-            return
-        item = self.status_list.currentItem()
-        if not item:
-            QMessageBox.information(self, APP_NAME, "Select a status photo or video first.")
-            return
-        source = Path(item.data(Qt.UserRole))
-        destination_dir = Path(self.output_dir) / "WhatsApp Status"
-        try:
-            destination_dir.mkdir(parents=True, exist_ok=True)
-            destination = destination_dir / source.name
-            if destination.exists():
-                destination = destination_dir / "{}_{}".format(
-                    datetime.now().strftime("%H%M%S"), source.name
-                )
-            shutil.copy2(source, destination)
-        except OSError as exc:
-            QMessageBox.critical(self, "Could not save status", str(exc))
-            return
-        QMessageBox.information(self, APP_NAME, "Saved to:\n{}".format(destination))
 
     def _refresh_history(self) -> None:
         if not hasattr(self, "history_list"):

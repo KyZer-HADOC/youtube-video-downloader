@@ -132,20 +132,22 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.0.6
-          name: KyZer YouBe v2.0.6 (Lightweight Runtime Update)
+          tag_name: v2.0.7
+          name: KyZer YouBe v2.0.7 (Download & UI Fixes)
           make_latest: true
           prerelease: false
           overwrite_files: true
           files: installer/KyZer-YouBe-Setup.exe
           body: |
-            KyZer YouBe v2.0.6 — lightweight runtime update.
+            KyZer YouBe v2.0.7 — download reliability and UI fixes.
 
             Adds an application version label in the top-right header, a Site button linking to the official KyZer_HADOC website, and a Found Bug button that opens WhatsApp to +94 70 600 8383 with a prefilled bug-report message.
 
-            The base installer no longer bundles the large FFmpeg package or Node.js executable. Node.js 22 is securely downloaded from the official nodejs.org endpoint only when a YouTube extraction needs it; the FFmpeg engine is securely downloaded from PyPI only when a video merge, MP3 conversion, or clip operation needs it. Both downloads are SHA-256 verified and cached under the user's LocalAppData folder. If FFmpeg cannot be installed, ordinary single-file video downloads can still use progressive formats where available.
+            Keeps the lightweight installer: Node.js 22 is downloaded from the official nodejs.org endpoint only when YouTube extraction needs it; FFmpeg is downloaded from PyPI only for MP3 conversion, clip trimming, optional embedding, or high-resolution merging. Both optional engines are SHA-256 verified and cached locally.
             
-            Keeps the v2.0.4 reliability fixes: updated yt-dlp, curl_cffi browser impersonation support, manual Netscape/Mozilla cookies.txt support, shorter output filenames, and clearer network/browser diagnostics. The installer retains the Site and Found Bug header buttons. Only the Setup.exe installer is published.
+            Fixes ordinary video downloads starting at 0% while FFmpeg was being downloaded unnecessarily. Normal video downloads now begin with a progressive single-file format without waiting for FFmpeg; optional engines are installed only for features that require them. Download requests use shorter retry waits and show connection/engine preparation states. If selected cookies cause a public download to fail, the app retries once without cookies.
+            
+            Removes the unused WhatsApp Status page, makes Clip Selector collapsible, removes the header version badge, and makes Video/Audio choices mutually exclusive so the matching quality selector is enabled. Retains Site and Found Bug header actions. Only the Setup.exe installer is published.
             If no trusted code-signing certificate is configured, Windows SmartScreen may show an unrecognized-app warning.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

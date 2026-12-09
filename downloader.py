@@ -108,6 +108,55 @@ def _cookie_options(
     return _browser_cookie_option(browser)
 
 
+def _run_with_cookie_fallback(
+    options: dict[str, Any],
+    operation: Callable[[dict[str, Any]], Any],
+    label: str,
+    success: Callable[[Any], bool] | None = None,
+) -> Any:
+    """Retry once without optional cookies when they break an otherwise public request."""
+    cookie_keys = ("cookiefile", "cookiesfrombrowser")
+    has_cookies = any(key in options for key in cookie_keys)
+
+    try:
+        result = operation(options)
+        if success is not None and not success(result):
+            raise RuntimeError("{} returned an unsuccessful result.".format(label))
+        return result
+    except DownloadCancelled:
+        raise
+    except Exception as first_error:
+        if not has_cookies:
+            raise
+
+        fallback_options = dict(options)
+        for key in cookie_keys:
+            fallback_options.pop(key, None)
+
+        get_app_logger().warning(
+            "%s failed with configured cookies; retrying once without cookies: %s",
+            label, first_error,
+        )
+        try:
+            result = operation(fallback_options)
+            if success is not None and not success(result):
+                raise RuntimeError("{} returned an unsuccessful result without cookies.".format(label))
+            options.clear()
+            options.update(fallback_options)
+            get_app_logger().info("%s succeeded after retrying without cookies.", label)
+            return result
+        except DownloadCancelled:
+            raise
+        except Exception as fallback_error:
+            raise RuntimeError(
+                "{} failed with the selected cookies and also failed without cookies. "
+                "For public videos, disable cookies in Settings or remove an expired "
+                "cookies.txt file. For login-restricted videos, export fresh cookies for "
+                "the same platform and try again.\n\nWith cookies: {}\nWithout cookies: {}"
+                .format(label, first_error, fallback_error)
+            ) from fallback_error
+
+
 # Optional engines are cached under %LOCALAPPDATA% and fetched only when needed.
 NODE_VERSION = "v22.23.5"
 NODE_RUNTIME_URL = "https://nodejs.org/dist/v22.23.5/node-v22.23.5-win-x64.zip"
@@ -134,7 +183,7 @@ def _download_verified(url: str, destination: Path, expected_sha256: str) -> Pat
     digest = hashlib.sha256()
     request = urllib.request.Request(
         url,
-        headers={"User-Agent": "KyZer-YouBe/2.0.6"},
+        headers={"User-Agent": "KyZer-YouBe/2.0.7"},
     )
     try:
         with urllib.request.urlopen(request, timeout=60) as response:
@@ -401,7 +450,7 @@ class YouTubeDownloader:
 
     @staticmethod
     def ffmpeg_path() -> str | None:
-        """Use system FFmpeg or install the optional engine on first media download."""
+        """Find an already-installed FFmpeg; never download it for an ordinary video."""
         system_ffmpeg = shutil.which("ffmpeg")
         if system_ffmpeg and Path(system_ffmpeg).is_file():
             return str(Path(system_ffmpeg).resolve())
@@ -409,12 +458,7 @@ class YouTubeDownloader:
         cached = _engine_directory() / "ffmpeg.exe"
         if cached.is_file():
             return str(cached.resolve())
-
-        try:
-            return _ensure_ffmpeg_runtime()
-        except Exception:
-            get_app_logger().exception("Could not obtain optional FFmpeg engine")
-            return None
+        return None
 
     @staticmethod
     def fetch_thumbnail(info: dict[str, Any]) -> bytes | None:
@@ -487,18 +531,14 @@ class YouTubeDownloader:
             "skip_download": True,
             "noplaylist": True,
             "ignoreerrors": False,
-            "socket_timeout": 35,
+            "socket_timeout": 25,
             "extract_flat": False,
-            # Slow down metadata requests to reduce platform-side rate limiting.
-            "retries": 8,
-            "extractor_retries": 8,
-            "sleep_interval_requests": 3.0,
-            "sleep_interval": 5.0,
-            "max_sleep_interval": 10.0,
+            "retries": 5,
+            "extractor_retries": 4,
             "retry_sleep": {
-                "http": "linear=5::5",
-                "extractor": "linear=3::3",
-                "fragment": "linear=3::3",
+                "http": "linear=1::2",
+                "extractor": "linear=1::2",
+                "fragment": "linear=1::2",
             },
             "verbose": True,
         }
@@ -508,9 +548,17 @@ class YouTubeDownloader:
         if platform == "TikTok":
             options.setdefault("http_headers", {})["User-Agent"] = TIKTOK_COMPAT_USER_AGENT
 
+        def extract_info_with_options(current_options: dict[str, Any]) -> dict[str, Any] | None:
+            with yt_dlp.YoutubeDL(current_options) as ydl:
+                return ydl.extract_info(url, download=False)
+
         try:
-            with yt_dlp.YoutubeDL(options) as ydl:
-                info = ydl.extract_info(url, download=False)
+            info = _run_with_cookie_fallback(
+                options,
+                extract_info_with_options,
+                "Video information request",
+                success=lambda result: result is not None,
+            )
         except Exception as exc:
             get_app_logger().exception(
                 "Video info extraction failed: platform=%s url=%s",
@@ -641,13 +689,54 @@ class YouTubeDownloader:
             "2160p": 2160, "1440p": 1440, "1080p": 1080,
             "720p": 720, "480p": 480, "360p": 360,
         }.get(quality)
+        platform = detect_platform(url)
+        if platform == "Unsupported" and allow_generic:
+            platform = "Other Website"
+
+        if progress_callback:
+            progress_callback({
+                "status": "connecting",
+                "message": "Connecting to {} — waiting for the first media bytes. 0% is normal until data arrives.".format(platform),
+            })
+
+        needs_ffmpeg = (
+            audio_only or quality == "audio" or section is not None
+            or embed_thumbnail or download_subtitles
+            or (max_height is not None and max_height >= 1080)
+        )
+        if needs_ffmpeg and not ffmpeg:
+            if progress_callback:
+                progress_callback({
+                    "status": "preparing_engine",
+                    "message": "Installing the optional FFmpeg engine once for this feature…",
+                })
+            try:
+                ffmpeg = _ensure_ffmpeg_runtime()
+                get_app_logger().info("Optional FFmpeg engine ready: %s", ffmpeg)
+            except Exception as exc:
+                get_app_logger().warning("Optional FFmpeg engine could not be installed: %s", exc)
+                if audio_only or quality == "audio":
+                    raise RuntimeError(
+                        "MP3 conversion needs FFmpeg. KyZer YouBe could not install its "
+                        "optional media engine. Check your connection and retry.\n\n{}".format(exc)
+                    ) from exc
+                if section is not None:
+                    raise RuntimeError(
+                        "Clip trimming needs FFmpeg. KyZer YouBe could not install its "
+                        "optional media engine. Check your connection and retry.\n\n{}".format(exc)
+                    ) from exc
+                if download_subtitles:
+                    download_subtitles = False
+                    get_app_logger().warning(
+                        "FFmpeg unavailable; subtitles will not be embedded in the video."
+                    )
+                if embed_thumbnail:
+                    embed_thumbnail = False
+                    get_app_logger().warning(
+                        "FFmpeg unavailable; thumbnail will not be embedded in the video."
+                    )
 
         if audio_only or quality == "audio":
-            if not ffmpeg:
-                raise RuntimeError(
-                    "MP3 conversion needs FFmpeg, but its optional engine could not be "
-                    "downloaded. Check your internet connection and retry."
-                )
             format_selector = "bestaudio/best"
             postprocessors = [{
                 "key": "FFmpegExtractAudio",
@@ -663,9 +752,10 @@ class YouTubeDownloader:
                         "bv*[height<={0}]/b".format(max_height)
                     )
                 else:
-                    # Keep basic downloads working if the optional engine is unavailable.
+                    # Single-file progressive formats start without downloading an extra engine.
                     format_selector = "b[height<={0}]/b".format(max_height)
             else:
+                # Default downloads use a single-file stream until FFmpeg is already available.
                 format_selector = "bv*+ba/b" if ffmpeg else "b"
 
         existing_files = {
@@ -685,24 +775,25 @@ class YouTubeDownloader:
             "windowsfilenames": True,
             "continuedl": True,
             "overwrites": False,
-            "retries": 8,
-            "fragment_retries": 8,
-            "extractor_retries": 8,
-            # Be gentle with subtitle and metadata endpoints; aggressive retries worsen 429 blocks.
-            "sleep_interval_requests": 3.0,
-            "sleep_interval": 5.0,
-            "max_sleep_interval": 10.0,
+            "retries": 5,
+            "fragment_retries": 5,
+            "extractor_retries": 4,
             "retry_sleep": {
-                "http": "linear=5::5",
-                "extractor": "linear=3::3",
-                "fragment": "linear=3::3",
+                "http": "linear=1::2",
+                "extractor": "linear=1::2",
+                "fragment": "linear=1::2",
             },
-            "socket_timeout": 35,
+            "socket_timeout": 25,
             "merge_output_format": "mp4",
             "postprocessors": postprocessors,
         }
         options.update(_cookie_options(cookies_browser, cookies_file))
         if detect_platform(url) == "YouTube":
+            if progress_callback:
+                progress_callback({
+                    "status": "preparing_engine",
+                    "message": "Preparing the one-time YouTube JavaScript engine if this is the first run…",
+                })
             options.update(_js_runtime_options())
         if detect_platform(url) == "TikTok":
             options.setdefault("http_headers", {})["User-Agent"] = TIKTOK_COMPAT_USER_AGENT
@@ -719,8 +810,8 @@ class YouTubeDownloader:
                 "writeautomaticsub": True,
                 "subtitleslangs": ["en.*", "si.*"],
                 "subtitlesformat": "srt/best",
-                "embedsubtitles": True,
-                "sleep_interval_subtitles": 20.0,
+                "embedsubtitles": bool(ffmpeg),
+                "sleep_interval_subtitles": 2.0,
                 "skip_unavailable_fragments": True,
             })
 
@@ -800,9 +891,17 @@ class YouTubeDownloader:
         )
         if platform == "TikTok":
             _log_tiktok_impersonation_status()
+        def download_with_options(current_options: dict[str, Any]) -> int:
+            with yt_dlp.YoutubeDL(current_options) as ydl:
+                return ydl.download([url])
+
         try:
-            with yt_dlp.YoutubeDL(options) as ydl:
-                result = ydl.download([url])
+            result = _run_with_cookie_fallback(
+                options,
+                download_with_options,
+                "Video download",
+                success=lambda value: value == 0,
+            )
         except DownloadCancelled:
             raise
         except Exception as exc:
