@@ -194,7 +194,7 @@ def _download_verified(url: str, destination: Path, expected_sha256: str) -> Pat
     digest = hashlib.sha256()
     request = urllib.request.Request(
         url,
-        headers={"User-Agent": "KyZer-YouBe/2.0.8"},
+        headers={"User-Agent": "KyZer-YouBe/2.0.9"},
     )
     try:
         with urllib.request.urlopen(request, timeout=60) as response:
