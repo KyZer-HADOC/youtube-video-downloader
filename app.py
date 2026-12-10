@@ -18,7 +18,6 @@ from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtMultimediaWidgets import QVideoWidget
 from PySide6.QtWidgets import (
     QApplication,
-    QButtonGroup,
     QCheckBox,
     QComboBox,
     QDoubleSpinBox,
@@ -53,7 +52,7 @@ from downloader import (
 
 
 APP_NAME = "KyZer YouBe"
-APP_VERSION = "2.0.7"
+APP_VERSION = "2.0.8"
 MAIN_SITE_URL = "https://kyzerhadoc.netlify.app/"
 BUG_REPORT_PHONE = "94706008383"
 BG = "#0b0d12"
@@ -492,6 +491,11 @@ class KyZerYouBe(QMainWindow):
         self.header_status.setObjectName("HeaderStatus")
         header_layout.addWidget(self.header_status)
 
+        version_label = QLabel("v{}".format(APP_VERSION))
+        version_label.setObjectName("HeaderVersion")
+        version_label.setToolTip("KyZer YouBe application version")
+        header_layout.addWidget(version_label)
+
         site_button = QPushButton("Site")
         site_button.setObjectName("HeaderAction")
         site_button.setToolTip("Open the official KyZer_HADOC website")
@@ -570,6 +574,7 @@ class KyZerYouBe(QMainWindow):
         QLabel#BrandName { color: #f3f5f8; font-size: 25px; font-weight: 800; }
         QLabel#BrandSub { color: #f04458; font-size: 9px; font-weight: 800; letter-spacing: 2px; }
         QLabel#HeaderStatus { color: #45d49a; font-size: 10px; font-weight: 700; }
+        QLabel#HeaderVersion { color: #9aa9bc; font-size: 10px; font-weight: 700; padding: 0 3px; }
         QPushButton#HeaderAction {
             color: #cbd8e8; background: #172332; border: 1px solid #38516c;
             padding: 9px 12px; font-size: 10px;
@@ -849,11 +854,6 @@ class KyZerYouBe(QMainWindow):
         media_selection.addWidget(self.audio_check)
         media_selection.addStretch(1)
         options_layout.addLayout(media_selection)
-        self.media_choice_group = QButtonGroup(self)
-        self.media_choice_group.setExclusive(True)
-        self.media_choice_group.addButton(self.video_check)
-        self.media_choice_group.addButton(self.audio_check)
-
         options_row = QHBoxLayout()
         self.quality_combo = QComboBox()
         self.quality_combo.addItems([
@@ -861,7 +861,8 @@ class KyZerYouBe(QMainWindow):
         ])
         self.quality_combo.setCurrentText("Best quality")
         self.audio_quality_combo = QComboBox()
-        self.audio_quality_combo.addItems(["320 kbps", "256 kbps", "192 kbps", "128 kbps"])
+        for bitrate in ("320", "256", "192", "128"):
+            self.audio_quality_combo.addItem("{} kbps".format(bitrate), bitrate)
         self.audio_quality_combo.setCurrentText("192 kbps")
         options_row.addWidget(self._label("VIDEO QUALITY", "FieldLabel"))
         options_row.addWidget(self.quality_combo, 2)
@@ -875,8 +876,20 @@ class KyZerYouBe(QMainWindow):
         self.browse_output_button.clicked.connect(self.browse_output)
         options_row.addWidget(self.browse_output_button)
         options_layout.addLayout(options_row)
-        self.video_check.toggled.connect(self.quality_combo.setEnabled)
-        self.audio_check.toggled.connect(self.audio_quality_combo.setEnabled)
+        def sync_main_media_selection(selected: str, checked: bool) -> None:
+            if checked and selected == "video":
+                self.audio_check.setChecked(False)
+            elif checked and selected == "audio":
+                self.video_check.setChecked(False)
+            self.quality_combo.setEnabled(self.video_check.isChecked())
+            self.audio_quality_combo.setEnabled(self.audio_check.isChecked())
+
+        self.video_check.toggled.connect(
+            lambda checked: sync_main_media_selection("video", checked)
+        )
+        self.audio_check.toggled.connect(
+            lambda checked: sync_main_media_selection("audio", checked)
+        )
         self.quality_combo.setEnabled(self.video_check.isChecked())
         self.audio_quality_combo.setEnabled(self.audio_check.isChecked())
 
@@ -1098,11 +1111,6 @@ class KyZerYouBe(QMainWindow):
         toggles.addWidget(self.other_audio_check)
         toggles.addStretch(1)
         options_layout.addLayout(toggles)
-        self.other_media_choice_group = QButtonGroup(self)
-        self.other_media_choice_group.setExclusive(True)
-        self.other_media_choice_group.addButton(self.other_video_check)
-        self.other_media_choice_group.addButton(self.other_audio_check)
-
         quality_row = QHBoxLayout()
         quality_row.addWidget(self._label("VIDEO QUALITY", "FieldLabel"))
         self.other_video_quality = QComboBox()
@@ -1112,13 +1120,26 @@ class KyZerYouBe(QMainWindow):
         quality_row.addWidget(self.other_video_quality, 2)
         quality_row.addWidget(self._label("AUDIO QUALITY", "FieldLabel"))
         self.other_audio_quality = QComboBox()
-        self.other_audio_quality.addItems(["320 kbps", "256 kbps", "192 kbps", "128 kbps"])
+        for bitrate in ("320", "256", "192", "128"):
+            self.other_audio_quality.addItem("{} kbps".format(bitrate), bitrate)
         self.other_audio_quality.setCurrentText("192 kbps")
         self.other_audio_quality.setEnabled(False)
         quality_row.addWidget(self.other_audio_quality, 2)
         options_layout.addLayout(quality_row)
-        self.other_video_check.toggled.connect(self.other_video_quality.setEnabled)
-        self.other_audio_check.toggled.connect(self.other_audio_quality.setEnabled)
+        def sync_other_media_selection(selected: str, checked: bool) -> None:
+            if checked and selected == "video":
+                self.other_audio_check.setChecked(False)
+            elif checked and selected == "audio":
+                self.other_video_check.setChecked(False)
+            self.other_video_quality.setEnabled(self.other_video_check.isChecked())
+            self.other_audio_quality.setEnabled(self.other_audio_check.isChecked())
+
+        self.other_video_check.toggled.connect(
+            lambda checked: sync_other_media_selection("video", checked)
+        )
+        self.other_audio_check.toggled.connect(
+            lambda checked: sync_other_media_selection("audio", checked)
+        )
         self.other_video_quality.setEnabled(self.other_video_check.isChecked())
         self.other_audio_quality.setEnabled(self.other_audio_check.isChecked())
 

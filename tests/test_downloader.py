@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from downloader import (
     _cookie_options, _js_runtime_options, _run_with_cookie_fallback,
-    YouTubeDownloader,
+    _ensure_node_runtime, YouTubeDownloader,
     detect_platform, format_bytes, format_duration, is_http_url,
     is_supported_url, is_tiktok_challenge_error,
 )
@@ -89,6 +89,29 @@ class RuntimeAndCookieTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "network unavailable"):
             _run_with_cookie_fallback(options, operation, "Video download")
         self.assertEqual(len(attempts), 1)
+
+    def test_bundled_node_runtime_is_used_without_downloading(self):
+        with tempfile.TemporaryDirectory() as directory:
+            bundled_node = Path(directory) / "node.exe"
+            bundled_node.touch()
+            with patch("downloader._bundled_engine_path", return_value=bundled_node), \
+                 patch("downloader._engine_directory", return_value=Path(directory) / "cache"), \
+                 patch("downloader._run_engine_version", return_value="v22.23.5"), \
+                 patch("downloader.shutil.which") as system_node:
+                self.assertEqual(_ensure_node_runtime(), str(bundled_node.resolve()))
+                system_node.assert_not_called()
+
+    def test_bundled_ffmpeg_is_found_without_system_install(self):
+        with tempfile.TemporaryDirectory() as directory:
+            bundled_ffmpeg = Path(directory) / "ffmpeg.exe"
+            bundled_ffmpeg.touch()
+            with patch("downloader.shutil.which", return_value=None), \
+                 patch("downloader._engine_directory", return_value=Path(directory) / "cache"), \
+                 patch("downloader._bundled_engine_path", return_value=bundled_ffmpeg):
+                self.assertEqual(
+                    YouTubeDownloader.ffmpeg_path(),
+                    str(bundled_ffmpeg.resolve()),
+                )
 
     def test_normal_ffmpeg_lookup_does_not_download_engine(self):
         with tempfile.TemporaryDirectory() as directory:

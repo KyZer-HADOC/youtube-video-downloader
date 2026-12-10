@@ -24,21 +24,17 @@ A Windows desktop video and audio downloader by **KyZer_HADOC**.
 
 > **Important:** In the **Assets** section, choose **KyZer-YouBe-Setup.exe**. Do not choose the source-code ZIP or TAR.GZ files if you just want to install the app.
 
-### Lightweight installer and optional engines
+### Self-contained installer
 
-The Setup.exe does not include the large media and JavaScript runtimes:
+The Windows Setup.exe includes **Node.js 22** and **FFmpeg** alongside KyZer YouBe. You do not need to install either engine separately, and the app does not need to download them the first time you use YouTube, MP3 conversion, high-resolution merging or clip trimming.
 
-- Node.js is downloaded from the official Node.js server only when a YouTube link needs its JavaScript challenge runtime.
-- FFmpeg is downloaded from PyPI only when a download needs separate audio/video merging, MP3 conversion or clip trimming.
-- Both downloads are SHA-256 verified and cached locally in `%LOCALAPPDATA%\KyZer YouBe\engines`.
-- If FFmpeg cannot be downloaded, ordinary single-file video downloads can still use a progressive format when the source provides one. MP3 conversion and clip trimming require FFmpeg.
+The Windows build downloads both engine packages and verifies their pinned SHA-256 checksums before packaging them. The app uses the bundled binaries directly. Source-code runs that do not have bundled engines retain the verified download fallback.
 
-These optional engines are not part of the initial installer download.
 
 ## Features
 
 - **PC-focused interface:** Video and Audio are exclusive choices; Clip Selector stays collapsed until opened.
-- **Connection feedback:** the progress panel shows when the app is connecting or preparing an optional engine before media bytes arrive.
+- **Connection feedback:** the progress panel shows when the app is connecting before media bytes arrive.
 
 - **YouTube, TikTok and Facebook:** download supported public videos and posts.
 - **Other DL:** use yt-dlp's supported extractors and generic webpage detection for many additional sites and direct media URLs.

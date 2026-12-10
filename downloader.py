@@ -12,6 +12,7 @@ import logging.handlers
 import os
 import shutil
 import subprocess
+import sys
 import urllib.error
 import urllib.request
 import zipfile
@@ -157,7 +158,7 @@ def _run_with_cookie_fallback(
             ) from fallback_error
 
 
-# Optional engines are cached under %LOCALAPPDATA% and fetched only when needed.
+# Packaged engines are used directly; source installs retain a verified download fallback.
 NODE_VERSION = "v22.23.5"
 NODE_RUNTIME_URL = "https://nodejs.org/dist/v22.23.5/node-v22.23.5-win-x64.zip"
 NODE_RUNTIME_SHA256 = "4a191082e9706866830379d577d2cc8a50c776fcd9436a8d061b063ed0d9a0e3"
@@ -177,13 +178,23 @@ def _engine_directory() -> Path:
     return directory
 
 
+def _bundled_engine_path(filename: str) -> Path | None:
+    """Find an engine shipped inside the PyInstaller application folder."""
+    bundle_root = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+    candidates = (
+        bundle_root / "engines" / filename,
+        Path(__file__).resolve().parent / "bundled_engines" / filename,
+    )
+    return next((path.resolve() for path in candidates if path.is_file()), None)
+
+
 def _download_verified(url: str, destination: Path, expected_sha256: str) -> Path:
     """Download an engine to a temporary file and verify its pinned SHA-256."""
     temporary = destination.with_name(destination.name + ".download")
     digest = hashlib.sha256()
     request = urllib.request.Request(
         url,
-        headers={"User-Agent": "KyZer-YouBe/2.0.7"},
+        headers={"User-Agent": "KyZer-YouBe/2.0.8"},
     )
     try:
         with urllib.request.urlopen(request, timeout=60) as response:
@@ -226,6 +237,16 @@ def _ensure_node_runtime() -> str:
     """Use system Node 22+, or extract the official compressed Node archive once."""
     directory = _engine_directory()
     cache_path = directory / "node.exe"
+
+    bundled_node = _bundled_engine_path("node.exe")
+    if bundled_node is not None:
+        try:
+            version = _run_engine_version(bundled_node)
+            major = int(version.lstrip("v").split(".", 1)[0])
+            if major >= 22:
+                return str(bundled_node)
+        except Exception as exc:
+            get_app_logger().warning("Bundled Node.js runtime could not start; checking fallback runtimes: %s", exc)
 
     if cache_path.is_file():
         try:
@@ -299,7 +320,11 @@ def _js_runtime_options() -> dict[str, Any]:
 
 
 def _ensure_ffmpeg_runtime() -> str:
-    """Download only the Windows FFmpeg engine when a merge or conversion is needed."""
+    """Use the packaged FFmpeg engine, with a verified download fallback for source installs."""
+    bundled_ffmpeg = _bundled_engine_path("ffmpeg.exe")
+    if bundled_ffmpeg is not None:
+        return str(bundled_ffmpeg)
+
     directory = _engine_directory()
     executable = directory / "ffmpeg.exe"
     if executable.is_file():
@@ -454,6 +479,10 @@ class YouTubeDownloader:
         system_ffmpeg = shutil.which("ffmpeg")
         if system_ffmpeg and Path(system_ffmpeg).is_file():
             return str(Path(system_ffmpeg).resolve())
+
+        bundled = _bundled_engine_path("ffmpeg.exe")
+        if bundled is not None:
+            return str(bundled)
 
         cached = _engine_directory() / "ffmpeg.exe"
         if cached.is_file():

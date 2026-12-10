@@ -41,9 +41,9 @@ jobs:
       - name: Build size-optimised Windows application folder
         run: python build_windows.py
 
-      - name: Verify optional engines are configured for first use
+      - name: Verify bundled engine source hashes are pinned
         run: |
-          python -c "import downloader; assert len(downloader.NODE_RUNTIME_SHA256) == 64; assert len(downloader.FFMPEG_WHEEL_SHA256) == 64; print('Node.js and FFmpeg are SHA-256 pinned and deferred until needed.')"
+          python -c "import downloader; assert len(downloader.NODE_RUNTIME_SHA256) == 64; assert len(downloader.FFMPEG_WHEEL_SHA256) == 64; print('Node.js and FFmpeg downloads are SHA-256 pinned before bundling.')"
 
       - name: Report packaged folder size
         shell: pwsh
@@ -132,22 +132,21 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.0.7
-          name: KyZer YouBe v2.0.7 (Download & UI Fixes)
+          tag_name: v2.0.8
+          name: KyZer YouBe v2.0.8 (Bundled Engines & UI Fixes)
           make_latest: true
           prerelease: false
           overwrite_files: true
           files: installer/KyZer-YouBe-Setup.exe
           body: |
-            KyZer YouBe v2.0.7 — download reliability and UI fixes.
+            KyZer YouBe v2.0.8 — bundled runtime and audio selector fixes.
 
-            Adds an application version label in the top-right header, a Site button linking to the official KyZer_HADOC website, and a Found Bug button that opens WhatsApp to +94 70 600 8383 with a prefilled bug-report message.
+            The Windows Setup.exe now includes Node.js 22 and FFmpeg. Both binaries are downloaded by the Windows build, SHA-256 verified against pinned hashes, checked by running their version commands, and packaged with the application. Users do not need to install them separately or download them on first use.
 
-            Keeps the lightweight installer: Node.js 22 is downloaded from the official nodejs.org endpoint only when YouTube extraction needs it; FFmpeg is downloaded from PyPI only for MP3 conversion, clip trimming, optional embedding, or high-resolution merging. Both optional engines are SHA-256 verified and cached locally.
-            
-            Fixes ordinary video downloads starting at 0% while FFmpeg was being downloaded unnecessarily. Normal video downloads now begin with a progressive single-file format without waiting for FFmpeg; optional engines are installed only for features that require them. Download requests use shorter retry waits and show connection/engine preparation states. If selected cookies cause a public download to fail, the app retries once without cookies.
-            
-            Removes the unused WhatsApp Status page, makes Clip Selector collapsible, removes the header version badge, and makes Video/Audio choices mutually exclusive so the matching quality selector is enabled. Retains Site and Found Bug header actions. Only the Setup.exe installer is published.
-            If no trusted code-signing certificate is configured, Windows SmartScreen may show an unrecognized-app warning.
+            Fixes the audio quality selector by synchronizing media checkboxes directly: selecting Audio enables the bitrate list, selecting Video enables the video resolution list, and selecting one clears the other. The selected audio bitrate is passed explicitly to the MP3 postprocessor. The same behavior is applied to Other DL.
+
+            Restores the application version in the header as simple text (v2.0.8) without a surrounding badge, border, or background. Keeps the compact Site and Found Bug actions, collapsed Clip Selector, cookie fallback and connection feedback.
+
+            The Setup.exe is larger because the JavaScript and media engines are included, but the application no longer needs to fetch those engines separately after installation. If no trusted code-signing certificate is configured, Windows SmartScreen may show an unrecognized-app warning.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
