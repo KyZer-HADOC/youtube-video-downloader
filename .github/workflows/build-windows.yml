@@ -1,4 +1,4 @@
-name: Build KyZer YouBe Ultra ZIP (No Release)
+name: Build KyZer YouBe Ultra Portable ZIP (No Release)
 
 on:
   push:
@@ -31,115 +31,65 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
           python -m pip install pyinstaller pillow
-          python -c "import curl_cffi; from curl_cffi import requests; import yt_dlp; print('yt-dlp', yt_dlp.version.__version__, '| curl-cffi', curl_cffi.__version__)"
+          python -c "import curl_cffi; import yt_dlp; print('yt-dlp', yt_dlp.version.__version__, '| curl-cffi', curl_cffi.__version__)"
 
-      - name: Validate Python source
+      - name: Validate source and tests
         run: |
           python -m compileall -q app.py downloader.py build_windows.py
           python -m unittest discover -s tests -v
 
-      - name: Build size-optimised Windows application folder
+      - name: Build portable Windows application with bundled engines
         run: python build_windows.py
 
-      - name: Verify bundled engine source hashes are pinned
+      - name: Verify bundled Node.js and FFmpeg are inside the portable app
+        shell: pwsh
         run: |
-          python -c "import downloader; assert len(downloader.NODE_RUNTIME_SHA256) == 64; assert len(downloader.FFMPEG_WHEEL_SHA256) == 64; print('Node.js and FFmpeg downloads are SHA-256 pinned before bundling.')"
+          $app = Resolve-Path "dist\KyZer YouBe"
+          $node = Get-ChildItem $app -Recurse -File -Filter "node.exe" | Select-Object -First 1
+          $ffmpeg = Get-ChildItem $app -Recurse -File -Filter "ffmpeg.exe" | Select-Object -First 1
+          if (-not $node) { throw "Bundled node.exe is missing from the portable app." }
+          if (-not $ffmpeg) { throw "Bundled ffmpeg.exe is missing from the portable app." }
+          & $node.FullName --version
+          if ($LASTEXITCODE -ne 0) { throw "Bundled Node.js failed to start." }
+          & $ffmpeg.FullName -version
+          if ($LASTEXITCODE -ne 0) { throw "Bundled FFmpeg failed to start." }
+          Write-Host "Confirmed Node.js and FFmpeg are present in the portable app."
 
-      - name: Report packaged folder size
+      - name: Report uncompressed application size
         shell: pwsh
         run: |
           $bytes = (Get-ChildItem "dist\KyZer YouBe" -Recurse -File | Measure-Object -Property Length -Sum).Sum
-          Write-Host ("Packaged application: {0:N1} MiB" -f ($bytes / 1MB))
-          Write-Host "Largest packaged files:"
-          Get-ChildItem "dist\KyZer YouBe" -Recurse -File |
-            Sort-Object Length -Descending |
-            Select-Object -First 15 |
-            ForEach-Object {
-              Write-Host ("{0,8:N1} MiB  {1}" -f ($_.Length / 1MB), $_.FullName)
-            }
-
-      - name: Sign app executable when a trusted certificate is configured
-        shell: pwsh
-        env:
-          WINDOWS_CERTIFICATE_BASE64: ${{ secrets.WINDOWS_CERTIFICATE_BASE64 }}
-          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
-        run: |
-          if ($env:WINDOWS_CERTIFICATE_BASE64 -and $env:WINDOWS_CERTIFICATE_PASSWORD) {
-            $certPath = Join-Path $env:RUNNER_TEMP "kyzer-codesign.pfx"
-            [IO.File]::WriteAllBytes($certPath, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE_BASE64))
-            $programFilesX86 = [Environment]::GetFolderPath("ProgramFilesX86")
-            $kits = Join-Path $programFilesX86 "Windows Kits\10\bin"
-            $signTool = Get-ChildItem -LiteralPath $kits -Filter signtool.exe -Recurse |
-              Where-Object { $_.FullName -match '\\x64\\signtool\.exe$' } |
-              Sort-Object FullName -Descending | Select-Object -First 1
-            if (-not $signTool) { throw "Windows SDK signtool.exe was not found." }
-            $appExe = Join-Path $PWD "dist\KyZer YouBe\KyZer YouBe.exe"
-            & $signTool.FullName sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /f $certPath /p $env:WINDOWS_CERTIFICATE_PASSWORD $appExe
-            if ($LASTEXITCODE -ne 0) { throw "Signing the app executable failed." }
-            "Trusted Authenticode signature applied to app executable."
-          } else {
-            Write-Warning "No trusted signing certificate secrets found. App executable will be unsigned."
-          }
-
-      - name: Install Inno Setup
-        run: choco install innosetup --yes --no-progress
-
-      - name: Build Setup.exe
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path "installer" | Out-Null
-          $programFilesX86 = [Environment]::GetFolderPath("ProgramFilesX86")
-          $compiler = Join-Path $programFilesX86 "Inno Setup 6\ISCC.exe"
-          if (-not (Test-Path $compiler)) { throw "Inno Setup compiler was not found: $compiler" }
-          & $compiler "Setup.iss"
-          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
-          $setupBytes = (Get-Item "installer\KyZer-YouBe-Setup.exe").Length
-          Write-Host ("Setup.exe: {0:N1} MiB" -f ($setupBytes / 1MB))
-
-      - name: Sign Setup.exe when a trusted certificate is configured
-        shell: pwsh
-        env:
-          WINDOWS_CERTIFICATE_BASE64: ${{ secrets.WINDOWS_CERTIFICATE_BASE64 }}
-          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
-        run: |
-          if ($env:WINDOWS_CERTIFICATE_BASE64 -and $env:WINDOWS_CERTIFICATE_PASSWORD) {
-            $certPath = Join-Path $env:RUNNER_TEMP "kyzer-codesign.pfx"
-            [IO.File]::WriteAllBytes($certPath, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE_BASE64))
-            $programFilesX86 = [Environment]::GetFolderPath("ProgramFilesX86")
-            $kits = Join-Path $programFilesX86 "Windows Kits\10\bin"
-            $signTool = Get-ChildItem -LiteralPath $kits -Filter signtool.exe -Recurse |
-              Where-Object { $_.FullName -match '\\x64\\signtool\.exe$' } |
-              Sort-Object FullName -Descending | Select-Object -First 1
-            if (-not $signTool) { throw "Windows SDK signtool.exe was not found." }
-            $setupExe = Join-Path $PWD "installer\KyZer-YouBe-Setup.exe"
-            & $signTool.FullName sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /f $certPath /p $env:WINDOWS_CERTIFICATE_PASSWORD $setupExe
-            if ($LASTEXITCODE -ne 0) { throw "Signing the Setup executable failed." }
-            & $signTool.FullName verify /pa /v $setupExe
-            if ($LASTEXITCODE -ne 0) { throw "Setup signature verification failed." }
-            "Trusted Authenticode signature applied and verified."
-          } else {
-            Write-Warning "No trusted signing certificate secrets found. Setup.exe is unsigned; SmartScreen may show an unrecognized-app warning."
-          }
+          Write-Host ("Application folder: {0:N1} MiB" -f ($bytes / 1MB))
 
       - name: Install 7-Zip
         run: choco install 7zip --yes --no-progress
 
-      - name: Create ultra-compressed ZIP
+      - name: Create maximum-compression standard ZIP
         shell: pwsh
         run: |
           $sevenZip = Join-Path $env:ProgramFiles "7-Zip\7z.exe"
           if (-not (Test-Path $sevenZip)) { throw "7-Zip executable not found: $sevenZip" }
-          & $sevenZip a -tzip -mm=Deflate -mx=9 -mfb=258 -mpass=15 "installer\KyZer-YouBe-Ultra.zip" "installer\KyZer-YouBe-Setup.exe"
-          if ($LASTEXITCODE -ne 0) { throw "Ultra ZIP compression failed." }
-          $zipBytes = (Get-Item "installer\KyZer-YouBe-Ultra.zip").Length
-          Write-Host ("Ultra ZIP: {0:N1} MiB" -f ($zipBytes / 1MB))
-          & $sevenZip t "installer\KyZer-YouBe-Ultra.zip"
-          if ($LASTEXITCODE -ne 0) { throw "Ultra ZIP integrity test failed." }
+          Push-Location "dist"
+          try {
+            & $sevenZip a -tzip -mm=Deflate -mx=9 -mfb=258 -mpass=15 "KyZer-YouBe-v2.0.8-Ultra-Portable.zip" ".\KyZer YouBe"
+            if ($LASTEXITCODE -ne 0) { throw "ZIP compression failed." }
+            & $sevenZip t "KyZer-YouBe-v2.0.8-Ultra-Portable.zip"
+            if ($LASTEXITCODE -ne 0) { throw "ZIP integrity test failed." }
+          } finally {
+            Pop-Location
+          }
+          $zip = Get-Item "dist\KyZer-YouBe-v2.0.8-Ultra-Portable.zip"
+          $zipBytes = $zip.Length
+          $folderBytes = (Get-ChildItem "dist\KyZer YouBe" -Recurse -File | Measure-Object -Property Length -Sum).Sum
+          $saved = 100 * (1 - ($zipBytes / $folderBytes))
+          Write-Host ("Portable ZIP: {0:N1} MiB" -f ($zipBytes / 1MB))
+          Write-Host ("Original app: {0:N1} MiB" -f ($folderBytes / 1MB))
+          Write-Host ("Compression reduction: {0:N1}%" -f $saved)
 
-      - name: Upload ultra-compressed ZIP artifact (no GitHub Release)
+      - name: Upload ultra portable ZIP artifact (no GitHub Release)
         uses: actions/upload-artifact@v4
         with:
-          name: KyZer-YouBe-Ultra-ZIP
-          path: installer/KyZer-YouBe-Ultra.zip
+          name: KyZer-YouBe-v2.0.8-Ultra-Portable-ZIP
+          path: dist/KyZer-YouBe-v2.0.8-Ultra-Portable.zip
           if-no-files-found: error
           retention-days: 30
