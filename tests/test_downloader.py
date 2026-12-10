@@ -98,7 +98,7 @@ class RuntimeAndCookieTests(unittest.TestCase):
                  patch("downloader._engine_directory", return_value=Path(directory) / "cache"), \
                  patch("downloader._run_engine_version", return_value="v22.23.5"), \
                  patch("downloader.shutil.which") as system_node:
-                self.assertEqual(_ensure_node_runtime(), str(bundled_node.resolve()))
+                self.assertEqual(_ensure_node_runtime(), str(bundled_node))
                 system_node.assert_not_called()
 
     def test_bundled_ffmpeg_is_found_without_system_install(self):
@@ -110,7 +110,7 @@ class RuntimeAndCookieTests(unittest.TestCase):
                  patch("downloader._bundled_engine_path", return_value=bundled_ffmpeg):
                 self.assertEqual(
                     YouTubeDownloader.ffmpeg_path(),
-                    str(bundled_ffmpeg.resolve()),
+                    str(bundled_ffmpeg),
                 )
 
     def test_normal_ffmpeg_lookup_does_not_download_engine(self):
