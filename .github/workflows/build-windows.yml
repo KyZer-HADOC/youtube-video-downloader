@@ -62,7 +62,7 @@ jobs:
       - name: Create ultra-compressed portable ZIP
         shell: pwsh
         run: |
-          $archive = "dist\KyZer-YouBe-v2.0.9-Portable.zip"
+          $archive = "dist\KyZer-YouBe-v2.0.10-Portable.zip"
           if (Get-Command 7z -ErrorAction SilentlyContinue) {
             7z a -tzip -mx=9 -mfb=258 -mpass=15 $archive ".\dist\KyZer YouBe\*" | Out-Host
             if ($LASTEXITCODE -ne 0) { throw "7-Zip compression failed." }
@@ -77,8 +77,8 @@ jobs:
       - name: Upload portable ZIP artifact
         uses: actions/upload-artifact@v4
         with:
-          name: KyZer-YouBe-v2.0.9-Portable-ZIP
-          path: dist/KyZer-YouBe-v2.0.9-Portable.zip
+          name: KyZer-YouBe-v2.0.10-Portable-ZIP
+          path: dist/KyZer-YouBe-v2.0.10-Portable.zip
           if-no-files-found: error
           retention-days: 30
 
@@ -120,6 +120,11 @@ jobs:
           $setupBytes = (Get-Item "installer\KyZer-YouBe-Setup.exe").Length
           Write-Host ("Setup.exe: {0:N1} MiB" -f ($setupBytes / 1MB))
 
+      - name: Smoke-test update install, preserve existing files, and verify extracted hashes
+        shell: pwsh
+        run: |
+          ./scripts/verify_installer.ps1 -InstallerPath "installer\KyZer-YouBe-Setup.exe" -SourcePath "dist\KyZer YouBe"
+
       - name: Sign Setup.exe when a trusted certificate is configured
         shell: pwsh
         env:
@@ -145,6 +150,16 @@ jobs:
             Write-Warning "No trusted signing certificate secrets found. Setup.exe is unsigned; SmartScreen may show an unrecognized-app warning."
           }
 
+      - name: Generate release SHA-256 checksums
+        shell: pwsh
+        run: |
+          $setup = Get-FileHash "installer\KyZer-YouBe-Setup.exe" -Algorithm SHA256
+          $portable = Get-FileHash "dist\KyZer-YouBe-v2.0.10-Portable.zip" -Algorithm SHA256
+          @(
+            "$($setup.Hash.ToLowerInvariant())  KyZer-YouBe-Setup.exe"
+            "$($portable.Hash.ToLowerInvariant())  KyZer-YouBe-v2.0.10-Portable.zip"
+          ) | Set-Content -Path "installer\SHA256SUMS.txt" -Encoding ascii
+
       - name: Upload installer-only artifact
         uses: actions/upload-artifact@v4
         with:
@@ -154,25 +169,30 @@ jobs:
           retention-days: 30
 
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/') || (github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[publish-v2.0.9]'))
+        if: startsWith(github.ref, 'refs/tags/') || (github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[publish-v2.0.10]'))
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.0.9
-          name: KyZer YouBe v2.0.9 (Bundled Engines & Portable ZIP)
+          tag_name: v2.0.10
+          name: KyZer YouBe v2.0.10 (Bundled Engines & Portable ZIP)
           make_latest: true
           prerelease: false
           overwrite_files: true
           files: |
             installer/KyZer-YouBe-Setup.exe
-            dist/KyZer-YouBe-v2.0.9-Portable.zip
+            dist/KyZer-YouBe-v2.0.10-Portable.zip
+            installer/SHA256SUMS.txt
           body: |
-            KyZer YouBe v2.0.9 — refreshed Windows build with an ultra-compressed portable package.
+            KyZer YouBe v2.0.10 — refreshed Windows build with an ultra-compressed portable package.
 
-            The Windows Setup.exe now includes Node.js 22 and FFmpeg. Both binaries are downloaded by the Windows build, SHA-256 verified against pinned hashes, checked by running their version commands, and packaged with the application. Users do not need to install them separately or download them on first use.
+            The Windows Setup.exe uses non-solid LZMA2 compression to reduce extraction memory pressure. CI silently runs the installer as an update into a previous installation path, verifies every installed app file against the source SHA-256, and confirms existing files and user data survive. A SHA256SUMS.txt file is published for download verification.
+
+            The Windows Setup.exe includes Node.js 22 and FFmpeg. Both binaries are downloaded by the Windows build, SHA-256 verified against pinned hashes, checked by running their version commands, and packaged with the application. Users do not need to install them separately or download them on first use.
 
             Fixes the audio quality selector by synchronizing media checkboxes directly: selecting Audio enables the bitrate list, selecting Video enables the video resolution list, and selecting one clears the other. The selected audio bitrate is passed explicitly to the MP3 postprocessor. The same behavior is applied to Other DL.
 
-            Displays v2.0.9 as plain header text without a surrounding badge, border, or background. Keeps the compact Site and Found Bug actions, collapsed Clip Selector, cookie fallback and connection feedback.
+            Displays v2.0.10 as plain header text without a surrounding badge, border, or background. Keeps the compact Site and Found Bug actions, collapsed Clip Selector, cookie fallback and connection feedback.
+
+            The update keeps the same installation folder and does not remove existing files. Settings, download history, logs, and the default Downloads\KyZer YouBe folder are stored outside the installation directory and are preserved.
 
             Both Setup.exe and the portable ZIP include the JavaScript and media engines, so no first-run engine download is needed. The portable ZIP is built from the application folder using 7-Zip maximum Deflate compression. Extract it and launch KyZer YouBe.exe. If no trusted code-signing certificate is configured, Windows SmartScreen may show an unrecognized-app warning.
         env:
