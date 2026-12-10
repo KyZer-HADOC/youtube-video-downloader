@@ -1,15 +1,15 @@
-name: Build KyZer YouBe Windows Installer
+name: Build KyZer YouBe Ultra ZIP (No Release)
 
 on:
   push:
-    branches: [main]
+    branches: [build/ultra-zip]
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: kyzer-yoube-windows-release
+  group: kyzer-yoube-ultra-zip
   cancel-in-progress: true
 
 jobs:
@@ -121,32 +121,25 @@ jobs:
             Write-Warning "No trusted signing certificate secrets found. Setup.exe is unsigned; SmartScreen may show an unrecognized-app warning."
           }
 
-      - name: Upload installer-only artifact
+      - name: Install 7-Zip
+        run: choco install 7zip --yes --no-progress
+
+      - name: Create ultra-compressed ZIP
+        shell: pwsh
+        run: |
+          $sevenZip = Join-Path $env:ProgramFiles "7-Zip\7z.exe"
+          if (-not (Test-Path $sevenZip)) { throw "7-Zip executable not found: $sevenZip" }
+          & $sevenZip a -tzip -mm=Deflate -mx=9 -mfb=258 -mpass=15 "installer\KyZer-YouBe-Ultra.zip" "installer\KyZer-YouBe-Setup.exe"
+          if ($LASTEXITCODE -ne 0) { throw "Ultra ZIP compression failed." }
+          $zipBytes = (Get-Item "installer\KyZer-YouBe-Ultra.zip").Length
+          Write-Host ("Ultra ZIP: {0:N1} MiB" -f ($zipBytes / 1MB))
+          & $sevenZip t "installer\KyZer-YouBe-Ultra.zip"
+          if ($LASTEXITCODE -ne 0) { throw "Ultra ZIP integrity test failed." }
+
+      - name: Upload ultra-compressed ZIP artifact (no GitHub Release)
         uses: actions/upload-artifact@v4
         with:
-          name: KyZer-YouBe-Setup
-          path: installer/KyZer-YouBe-Setup.exe
+          name: KyZer-YouBe-Ultra-ZIP
+          path: installer/KyZer-YouBe-Ultra.zip
           if-no-files-found: error
           retention-days: 30
-
-      - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v2.0.8
-          name: KyZer YouBe v2.0.8 (Bundled Engines & UI Fixes)
-          make_latest: true
-          prerelease: false
-          overwrite_files: true
-          files: installer/KyZer-YouBe-Setup.exe
-          body: |
-            KyZer YouBe v2.0.8 — bundled runtime and audio selector fixes.
-
-            The Windows Setup.exe now includes Node.js 22 and FFmpeg. Both binaries are downloaded by the Windows build, SHA-256 verified against pinned hashes, checked by running their version commands, and packaged with the application. Users do not need to install them separately or download them on first use.
-
-            Fixes the audio quality selector by synchronizing media checkboxes directly: selecting Audio enables the bitrate list, selecting Video enables the video resolution list, and selecting one clears the other. The selected audio bitrate is passed explicitly to the MP3 postprocessor. The same behavior is applied to Other DL.
-
-            Restores the application version in the header as simple text (v2.0.8) without a surrounding badge, border, or background. Keeps the compact Site and Found Bug actions, collapsed Clip Selector, cookie fallback and connection feedback.
-
-            The Setup.exe is larger because the JavaScript and media engines are included, but the application no longer needs to fetch those engines separately after installation. If no trusted code-signing certificate is configured, Windows SmartScreen may show an unrecognized-app warning.
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
