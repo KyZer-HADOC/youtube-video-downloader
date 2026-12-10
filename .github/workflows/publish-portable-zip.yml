@@ -1,0 +1,40 @@
+name: Publish KyZer YouBe Portable ZIP to Release
+
+on:
+  workflow_run:
+    workflows:
+      - Build KyZer YouBe Ultra Portable ZIP (No Release)
+    types:
+      - completed
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish-portable:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'build/ultra-zip'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download portable ZIP artifact from successful build
+        uses: actions/download-artifact@v4
+        with:
+          name: KyZer-YouBe-v2.0.8-Ultra-Portable-ZIP
+          path: release-assets
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify ZIP exists and is non-empty
+        run: |
+          test -s release-assets/KyZer-YouBe-v2.0.8-Ultra-Portable.zip
+          ls -lh release-assets/KyZer-YouBe-v2.0.8-Ultra-Portable.zip
+
+      - name: Add portable ZIP to the existing v2.0.8 release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v2.0.8
+          files: release-assets/KyZer-YouBe-v2.0.8-Ultra-Portable.zip
+          overwrite_files: true
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
