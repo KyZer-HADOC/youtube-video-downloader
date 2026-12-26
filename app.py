@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDoubleSpinBox,
+    QDialog,
     QFileDialog,
     QFrame,
     QHBoxLayout,
@@ -52,8 +53,11 @@ from downloader import (
 
 
 APP_NAME = "KyZer YouBe"
-APP_VERSION = "2.0.10"
+APP_VERSION = "2.0.11"
 MAIN_SITE_URL = "https://kyzerhadoc.netlify.app/"
+PROMO_CODE = "YouBe-5641"
+PROMO_GEMS = 350
+PROMO_SHOP_URL = "https://kyzerhadoc.netlify.app/shop.html"
 BUG_REPORT_PHONE = "94706008383"
 BG = "#0b0d12"
 SURFACE = "#131720"
@@ -502,6 +506,12 @@ class KyZerYouBe(QMainWindow):
         site_button.clicked.connect(self.open_main_site)
         header_layout.addWidget(site_button)
 
+        promo_button = QPushButton("💎 Promo")
+        promo_button.setObjectName("HeaderPromo")
+        promo_button.setToolTip("Redeem your KyZer YouBe Gems promo")
+        promo_button.clicked.connect(self.open_promo_dialog)
+        header_layout.addWidget(promo_button)
+
         bug_button = QPushButton("Found Bug")
         bug_button.setObjectName("HeaderBug")
         bug_button.setToolTip("Report a bug to KyZer_HADOC on WhatsApp")
@@ -556,6 +566,84 @@ class KyZerYouBe(QMainWindow):
     def open_main_site(self) -> None:
         QDesktopServices.openUrl(QUrl(MAIN_SITE_URL))
 
+    def open_promo_dialog(self) -> None:
+        dialog = QDialog(self)
+        dialog.setObjectName("PromoDialog")
+        dialog.setWindowTitle("KyZer YouBe Gems Promo")
+        dialog.setModal(True)
+        dialog.setMinimumWidth(440)
+        dialog.setStyleSheet("""
+            QDialog#PromoDialog { background: #131720; color: #f3f5f8; }
+            QLabel { color: #c7d0dc; }
+            QLabel#PromoTitle { color: #ffffff; font-size: 19px; font-weight: 800; }
+            QLabel#PromoCode {
+                color: #ffe5a3; background: #0f141c; border: 1px solid #7a6230;
+                border-radius: 10px; padding: 13px; font-size: 20px; font-weight: 900;
+            }
+            QLabel#PromoReward { color: #45d49a; font-size: 15px; font-weight: 800; }
+            QPushButton#PromoRedeem {
+                color: #ffffff; background: #e83e54; border: 1px solid #ff6576;
+                padding: 11px 16px; font-size: 11px;
+            }
+            QPushButton#PromoRedeem:hover { background: #ff5369; }
+            QPushButton#PromoCopy { color: #ffe5a3; background: #302817; border: 1px solid #7a6230; }
+        """)
+
+        layout = QVBoxLayout(dialog)
+        layout.setContentsMargins(24, 22, 24, 22)
+        layout.setSpacing(13)
+
+        title = QLabel("💎  KyZer YouBe Promo")
+        title.setObjectName("PromoTitle")
+        layout.addWidget(title)
+
+        description = QLabel(
+            "Sign in to your KyZer account on the Gems Shop page, then redeem this code."
+        )
+        description.setWordWrap(True)
+        layout.addWidget(description)
+
+        code_row = QHBoxLayout()
+        code_label = QLabel(PROMO_CODE)
+        code_label.setObjectName("PromoCode")
+        code_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        code_row.addWidget(code_label, 1)
+
+        copy_button = QPushButton("Copy Code")
+        copy_button.setObjectName("PromoCopy")
+
+        def copy_promo_code() -> None:
+            QApplication.clipboard().setText(PROMO_CODE)
+            copy_button.setText("Copied!")
+
+        copy_button.clicked.connect(copy_promo_code)
+        code_row.addWidget(copy_button)
+        layout.addLayout(code_row)
+
+        reward = QLabel("{} Gems".format(PROMO_GEMS))
+        reward.setObjectName("PromoReward")
+        layout.addWidget(reward)
+
+        actions = QHBoxLayout()
+        actions.addStretch(1)
+        close_button = QPushButton("Close")
+        close_button.clicked.connect(dialog.accept)
+        actions.addWidget(close_button)
+
+        redeem_button = QPushButton("Redeem Gems")
+        redeem_button.setObjectName("PromoRedeem")
+
+        def open_gems_shop() -> None:
+            if QDesktopServices.openUrl(QUrl(PROMO_SHOP_URL)):
+                dialog.accept()
+            else:
+                QMessageBox.warning(self, APP_NAME, "Could not open the Gems Shop page.")
+
+        redeem_button.clicked.connect(open_gems_shop)
+        actions.addWidget(redeem_button)
+        layout.addLayout(actions)
+        dialog.exec()
+
     def report_bug(self) -> None:
         message = (
             "Hi KyZer_HADOC! I found a bug in KyZer YouBe PC v{}."
@@ -580,6 +668,11 @@ class KyZerYouBe(QMainWindow):
             padding: 9px 12px; font-size: 10px;
         }
         QPushButton#HeaderAction:hover { background: #20364d; border-color: #67b7ff; }
+        QPushButton#HeaderPromo {
+            color: #ffe5a3; background: #302817; border: 1px solid #7a6230;
+            padding: 9px 12px; font-size: 10px;
+        }
+        QPushButton#HeaderPromo:hover { background: #44351c; border-color: #caa24e; }
         QPushButton#HeaderBug {
             color: #ffffff; background: #a92d42; border: 1px solid #ed5269;
             padding: 9px 12px; font-size: 10px;

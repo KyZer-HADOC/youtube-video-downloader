@@ -151,3 +151,13 @@ The installer is built for per-user installation and does not request administra
 ## Responsible use
 
 Respect creators' rights, privacy, copyright law and each source platform's terms of service.
+
+
+## 💎 KyZer Gems Promo
+
+KyZer YouBe includes an in-app promo dialog with **YouBe-5641** for **350 Gems**.
+
+1. Open **💎 Promo** in the app.
+2. Copy the code.
+3. Open the [KyZer Gems Shop](https://kyzerhadoc.netlify.app/shop.html) and sign in to your KyZer account.
+4. Redeem the code on the shop page.
